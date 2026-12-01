@@ -24,7 +24,16 @@ BLENDER_TEST = True
 NATIVE_TEST = True
 
 
+class _Skip(Exception):
+    """Raised when the assertion does not apply on this platform."""
+
+
 def _run():
+    # No pytest here: this module is also run directly via
+    # ``blender --background --python test/test_dll_release.py``, where
+    # Blender's bundled Python has no pytest. Skips and failures are
+    # raised as plain exceptions; the ``test_*`` wrapper below lets pytest
+    # interpret them.
     import shutil
     import tempfile
     import unittest.mock as mock
@@ -64,12 +73,27 @@ def _run():
         lib2 = _load_native_lib(qp_tmp)
         print("loaded:", lib1._handle, lib2._handle)
 
-        # 2. While loaded, delete must fail (this is the uninstall bug)
+        # 2. While loaded, delete must fail (this is the uninstall bug).
+        # On Windows a loaded DLL cannot be removed; that is the behaviour
+        # release_native_libs() exists to lift. Reporting this instead of
+        # asserting it made the whole module pass on every platform, so the
+        # lock could regress unnoticed. POSIX allows unlinking a open file,
+        # so there is nothing to assert there: skip explicitly.
+        if os.name != "nt":
+            raise _Skip(
+                "只有在 Windows 上，加载中的 DLL 才无法删除；"
+                "POSIX 允许删除已打开的文件，此断言无意义"
+            )
         try:
             os.remove(qw_tmp)
-            print("note: delete succeeded while loaded (no lock on this OS)")
         except PermissionError:
-            print("expected: file locked while DLL loaded")
+            pass
+        else:
+            raise AssertionError(
+                "加载中的 DLL 被成功删除了。release_native_libs() 存在"
+                "的理由就是解除这个锁；如果锁本身不存在，卸载路径的"
+                "修复就无从验证。"
+            )
 
         # 3. Release and verify the lock is gone
         release_native_libs()
@@ -94,8 +118,14 @@ def _run():
 def test_dll_release():
     import pytest
     pytest.importorskip("bpy", reason="requires Blender background mode")
-    _run()
+    try:
+        _run()
+    except _Skip as exc:
+        pytest.skip(str(exc))
 
 
 if __name__ == "__main__":
-    _run()
+    try:
+        _run()
+    except _Skip as exc:
+        print("SKIPPED:", exc)

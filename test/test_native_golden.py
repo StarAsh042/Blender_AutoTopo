@@ -117,33 +117,23 @@ def _clouds():
             np.ascontiguousarray(query2, dtype=np.float64))
 
 
-# ── raw ctypes binding (mirrors utils/native.py _configure) ───────────
+# ── ctypes binding, taken from the one definition in utils/native.py ──
 
 def _bind(dll_path):
+    """Bind ``dll_path`` using the ABI contract from ``utils.native``.
+
+    This used to re-declare every prototype here, mirroring
+    ``utils.native._configure`` by hand. A change to one and not the other
+    left the test checking a contract the addon no longer used, and it still
+    passed. Delegating also picks up the ABI-version assertion inside
+    ``_configure``, which this test previously did not check at load time.
+    """
     import ctypes
+
+    from Blender_AutoTopo.utils import native
+
     lib = ctypes.CDLL(dll_path)
-    lib.autotopo_native_abi.argtypes = []
-    lib.autotopo_native_abi.restype = ctypes.c_int32
-    lib.autotopo_native_version.argtypes = []
-    lib.autotopo_native_version.restype = ctypes.c_char_p
-
-    dptr = ctypes.POINTER(ctypes.c_double)
-    i64ptr = ctypes.POINTER(ctypes.c_int64)
-    i32ptr = ctypes.POINTER(ctypes.c_int32)
-
-    lib.autotopo_sharp_features.argtypes = [
-        dptr, ctypes.c_int64,
-        i64ptr, ctypes.c_int64,
-        i64ptr, ctypes.c_int64,
-        i32ptr, i64ptr, i64ptr,
-    ]
-    lib.autotopo_sharp_features.restype = ctypes.c_int64
-
-    lib.autotopo_max_nearest_distance.argtypes = [
-        dptr, ctypes.c_int64,
-        dptr, ctypes.c_int64,
-    ]
-    lib.autotopo_max_nearest_distance.restype = ctypes.c_double
+    native._configure(lib)
     return lib, ctypes
 
 
