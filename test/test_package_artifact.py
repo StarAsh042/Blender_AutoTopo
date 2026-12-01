@@ -35,7 +35,12 @@ _PROJECT_ROOT = os.path.dirname(_HERE)
 ZIP_PATH = os.path.join(_PROJECT_ROOT, "dist", "Blender_AutoTopo-2.3.0.zip")
 PREFIX = "Blender_AutoTopo/"
 
-MAX_ARCHIVE_BYTES = 50 * 1024 * 1024  # 50 MB
+# Compressed archive with its native binaries is ~24.6 MB. The budget
+# was 50 MB, which a duplicate-worktree leak fit inside: the archive
+# reached 49.28 MB with 61 MB of .agents/ worktree files compressed in,
+# and the size check still passed. 30 MB leaves headroom for binary
+# growth while failing on that class of leak.
+MAX_ARCHIVE_BYTES = 30 * 1024 * 1024  # 30 MB
 
 REQUIRED_ENTRIES = (
     "Blender_AutoTopo/__init__.py",
@@ -51,6 +56,10 @@ EXCLUDED_SUBSTRINGS = (
     ".workbuddy-ai/",
     "__pycache__/",
     "/dist/",
+    "/.agents/",
+    "/.plan-mode/",
+    "/.claude/",
+    "/.cursor/",
 )
 
 # Directory names the packager excludes (mirror scripts/package_addon.py)
@@ -59,6 +68,10 @@ _WALK_EXCLUDES = {
     ".workbuddy-ai",
     ".workbuddy",
     ".dsh-ops",
+    ".agents",
+    ".plan-mode",
+    ".claude",
+    ".cursor",
     "fbx",
     "tmp",
     "deliverables",
@@ -142,6 +155,27 @@ def test_dev_artifacts_excluded():
         if n.startswith(PREFIX + "bin/") and n.lower().endswith(".zip")
     ]
     assert not stray_zip, f"bin/ 下残留 .zip 被打包: {stray_zip}"
+
+
+def test_root_scratch_files_excluded():
+    """One-off helpers at the repo root are not part of the addon.
+
+    A leading single underscore marks scratch; a leading double
+    underscore marks a Python protocol file (``__init__.py``) that must
+    ship, so the check has to distinguish the two.
+    """
+    _skip_if_stale()
+    names = _names()
+    scratch = []
+    for name in names:
+        if not name.startswith(PREFIX):
+            continue
+        tail = name[len(PREFIX):]
+        if not tail or "/" in tail:
+            continue
+        if tail.startswith("_") and not tail.startswith("__"):
+            scratch.append(tail)
+    assert not scratch, f"根目录临时脚本被打包: {scratch[:5]}"
 
 
 def test_archive_size_budget():
