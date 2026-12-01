@@ -28,7 +28,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from ..utils import integrity
 from ..utils.logger import logger
 from ..utils.mesh_io import MeshData, obj_to_mesh_data
-from .base import RemeshEngine, SettingSpec, register_engine
+from .base import (CancelRequested, ErrorKind, RemeshEngine, SettingSpec,
+                     register_engine)
 from .evaluation import RetopoResult, compute_silhouette_error
 from .obj_io import write_obj
 
@@ -269,6 +270,7 @@ class AutoRemesherEngine(RemeshEngine):
                 (settings or {}).get("exe_path")  # set by the operator
             )
             if exe is None:
+                result.error_kind = ErrorKind.EXECUTABLE_MISSING
                 result.error_message = (
                     resolve_err or AutoRemesherEngine.unavailable_hint()
                 )
@@ -285,7 +287,7 @@ class AutoRemesherEngine(RemeshEngine):
             write_obj(in_path, input_mesh.vertices, input_mesh.faces)
 
             if cancelled():
-                raise InterruptedError("用户取消")
+                raise CancelRequested()
 
             report("Running AutoRemesher...", 40.0)
             cmd: List[str] = [
@@ -332,6 +334,7 @@ class AutoRemesherEngine(RemeshEngine):
 
             if proc.returncode != 0:
                 tail = (proc.stdout or b"").decode("utf-8", "replace")[-800:]
+                result.error_kind = ErrorKind.ENGINE_EXIT_CODE
                 result.error_message = (
                     f"AutoRemesher 执行失败（退出码 {proc.returncode}）"
                 )
@@ -339,16 +342,18 @@ class AutoRemesherEngine(RemeshEngine):
                 return result
 
             if not os.path.isfile(out_path):
+                result.error_kind = ErrorKind.NO_OUTPUT
                 result.error_message = "AutoRemesher 未生成输出文件"
                 logger.error(result.error_message)
                 return result
 
             if cancelled():
-                raise InterruptedError("用户取消")
+                raise CancelRequested()
 
             report("Reading result...", 80.0)
             output_mesh = obj_to_mesh_data(out_path)
             if not output_mesh.validate():
+                result.error_kind = ErrorKind.NO_OUTPUT
                 result.error_message = "AutoRemesher 输出网格无效"
                 logger.error(result.error_message)
                 return result
@@ -386,11 +391,17 @@ class AutoRemesherEngine(RemeshEngine):
                 result.output_tri_count,
             )
 
+        except CancelRequested:
+            result.success = False
+            result.error_kind = ErrorKind.CANCELLED
+            result.error_message = "用户取消"
         except InterruptedError as e:
             result.success = False
+            result.error_kind = ErrorKind.CANCELLED
             result.error_message = str(e)
         except subprocess.TimeoutExpired:
             result.success = False
+            result.error_kind = ErrorKind.TIMEOUT
             result.error_message = (
                 f"AutoRemesher 超时（>{_TIMEOUT_SECONDS}s）"
             )
@@ -399,6 +410,7 @@ class AutoRemesherEngine(RemeshEngine):
             import traceback
 
             result.success = False
+            result.error_kind = ErrorKind.UNKNOWN
             result.error_message = f"{type(e).__name__}: {e}"
             logger.error("AutoRemesher engine failed:\n%s",
                          traceback.format_exc())

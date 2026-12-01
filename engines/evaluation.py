@@ -23,6 +23,12 @@ class RetopoResult:
         self.success: bool = False
         self.output_mesh: Optional[MeshData] = None
         self.error_message: str = ""
+        # Machine-readable failure class. Left untyped because the enum lives
+        # in engines/base.py, which imports this module: importing it back
+        # here would be circular. Engines set it via ErrorKind.<MEMBER>, the
+        # presentation layer compares against the enum, and a result that
+        # never sets it is treated as ErrorKind.UNKNOWN.
+        self.error_kind = None
 
         # Timing
         self.time_total: float = 0.0

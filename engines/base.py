@@ -26,10 +26,15 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
+from .errors import CancelRequested, ErrorKind  # noqa: F401
 from .evaluation import RetopoResult
 
 # Sentinel returned when a settings dict has no entry for a key.
 _MISSING = object()
+
+# CancelRequested and ErrorKind are re-exported from engines/errors.py,
+# which has no Blender imports: every engine imports this module anyway,
+# and the pure-Python tests need the contract without pulling in bmesh.
 
 
 @dataclass

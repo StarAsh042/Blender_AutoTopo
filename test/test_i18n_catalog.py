@@ -33,6 +33,10 @@ _FIELD_KWARGS = {"name", "description", "bl_label", "bl_description", "text"}
 # Assignment targets that hold user-visible strings.
 _ASSIGN_TARGETS = {"bl_label", "bl_description", "bl_category", "status_message"}
 
+# Mappings whose *values* are user-visible msgids, collected from a table
+# and passed to t() at display time (ErrorKind -> message).
+_MSGID_TABLE_TARGETS = {"_ERROR_MESSAGES"}
+
 # Calls whose first argument is a user-visible msgid.
 _T_CALLS = {"t", "pgettext", "pgettext_iface"}
 
@@ -105,6 +109,17 @@ def extract_msgids(path):
                             and isinstance(node.value.value, str) \
                             and node.value.value:
                         found.add(node.value.value)
+                # A msgid table maps a key to user-visible text; every
+                # string value in it is a msgid the catalog must cover.
+                if name in _MSGID_TABLE_TARGETS \
+                        and isinstance(node.value, ast.Dict):
+                    for value in node.value.values:
+                        for side in (getattr(value, "left", None),
+                                     getattr(value, "right", None), value):
+                            if isinstance(side, ast.Constant) \
+                                    and isinstance(side.value, str) \
+                                    and side.value:
+                                found.add(side.value)
         # Engine availability hints are returned from a known function and
         # displayed through t() in the panel.
         elif isinstance(node, ast.FunctionDef) and node.name == "unavailable_hint":

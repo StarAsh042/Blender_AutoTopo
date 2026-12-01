@@ -26,6 +26,7 @@ from typing import Callable, List, Optional, Tuple
 import numpy as np
 
 from ..utils.logger import logger
+from .errors import CancelRequested
 
 # Stop subdividing when the best face error drops below this fraction
 # of the source bounding box diagonal
@@ -494,7 +495,7 @@ def adaptive_subdivide(
     # and transition triangles.
     while n_faces + 3 <= greedy_target and heap:
         if cancel_check and cancel_check():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
 
         _, fi, ver = heapq.heappop(heap)
         if not alive[fi] or ver != versions[fi]:

@@ -50,7 +50,8 @@ from ..utils.math_utils import (
 from .evaluation import RetopoResult, compute_silhouette_error
 from .adaptive_subdivision import adaptive_subdivide
 from .obj_io import write_obj, read_obj
-from .base import RemeshEngine, SettingSpec, register_engine
+from .base import (CancelRequested, ErrorKind, RemeshEngine, SettingSpec,
+                     register_engine)
 
 
 # ── ctypes structure definitions (match QuadWild native headers) ──
@@ -671,7 +672,7 @@ def run_quadwild(
             )
 
         if cancelled():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
 
         result.input_vert_count = input_mesh.n_verts
         result.input_face_count = input_mesh.n_faces
@@ -709,7 +710,7 @@ def run_quadwild(
         qw = QuadwildLib(mesh_path)
 
         if cancelled():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
 
         # Sharp feature file (must exist before remeshAndField when
         # hasFeature is enabled)
@@ -738,7 +739,7 @@ def run_quadwild(
         qw.remesh_and_field(enable_sharp=keep_sharp, sharp_angle=sharp_angle)
         logger.info(f"Stage timing: remesh+field {time.time() - t0:.2f}s")
         if cancelled():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
         _check_budget(time_start, "Remeshing and computing the direction field")
 
         # Stage 2: field tracing
@@ -749,7 +750,7 @@ def run_quadwild(
         if not os.path.isfile(qw.traced_path):
             raise RuntimeError("QuadWild 流线追踪未生成输出")
         if cancelled():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
         _check_budget(time_start, "Tracing streamlines")
 
         # Stage 3: quadrangulation with adaptive scale factor
@@ -787,7 +788,7 @@ def run_quadwild(
             if deviation <= tol or attempt == 2:
                 break
             if cancelled():
-                raise InterruptedError("用户取消")
+                raise CancelRequested()
 
             # Face count scales ~ 1/scaleFact^2
             scale_fact *= math.sqrt(n_faces_out / max(qw_target, 1))
@@ -802,7 +803,7 @@ def run_quadwild(
             if len(base_quads) < 4:
                 raise RuntimeError("QuadWild 基底网格四边面过少，无法细分")
             if cancelled():
-                raise InterruptedError("用户取消")
+                raise CancelRequested()
 
             def subd_progress(pct: float):
                 report("Adaptive detail subdivision...", 70.0 + pct * 0.22)
@@ -867,12 +868,14 @@ def run_quadwild(
             f"({result.output_quad_count} quads, {result.output_tri_count} tris)"
         )
 
-    except InterruptedError:
+    except (CancelRequested, InterruptedError):
         result.success = False
+        result.error_kind = ErrorKind.CANCELLED
         result.error_message = "用户取消"
     except Exception as e:
         import traceback
         result.success = False
+        result.error_kind = ErrorKind.UNKNOWN
         result.error_message = str(e)
         logger.error(f"QuadWild engine failed:\n{traceback.format_exc()}")
     finally:
