@@ -28,6 +28,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -174,15 +175,42 @@ def test_normal_nested_dir_is_not_link_like(sandbox):
 # --------------------------------------------------------------------------
 # 3. junction sub-directory -> rejected
 # --------------------------------------------------------------------------
+def _powershell():
+    """Absolute path to powershell.exe, or None.
+
+    A bare ``powershell`` relies on PATH, and a PATH without
+    System32\\WindowsPowerShell makes ``subprocess.run`` raise
+    ``FileNotFoundError`` instead of returning a non-zero code. That
+    escaped the skip branch below and failed the test on a machine that
+    simply could not run the command.
+    """
+    if os.name != "nt":
+        return None
+    found = shutil.which("powershell")
+    if found:
+        return found
+    fallback = os.path.join(
+        os.environ.get("SystemRoot", r"C:\Windows"),
+        "System32", "WindowsPowerShell", "v1.0", "powershell.exe",
+    )
+    return fallback if os.path.isfile(fallback) else None
+
+
 def _make_junction(link, target):
     if os.name != "nt":
         pytest.skip("directory junctions are Windows-only")
-    result = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-         f"New-Item -ItemType Junction -Path '{link}' -Target '{target}' "
-         "| Out-Null"],
-        capture_output=True, text=True,
-    )
+    exe = _powershell()
+    if exe is None:
+        pytest.skip("powershell.exe not found; cannot create a junction")
+    try:
+        result = subprocess.run(
+            [exe, "-NoProfile", "-NonInteractive", "-Command",
+             f"New-Item -ItemType Junction -Path '{link}' -Target '{target}' "
+             "| Out-Null"],
+            capture_output=True, text=True,
+        )
+    except OSError as exc:
+        pytest.skip(f"cannot run powershell: {exc}")
     if result.returncode != 0 or not os.path.exists(link):
         pytest.skip(f"cannot create junction: {result.stderr.strip()}")
 
