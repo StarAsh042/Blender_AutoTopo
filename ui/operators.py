@@ -144,6 +144,13 @@ def _kind_of(err) -> ErrorKind:
         return ErrorKind.CANCELLED
     text = str(err).strip()
     low = text.lower()
+    # Legacy engines and callers still signal cancellation with the Chinese
+    # phrase or an English "cancelled"/"interrupted" word. New code raises
+    # CancelRequested or sets ErrorKind.CANCELLED; this keeps the old paths
+    # working instead of degrading them to a generic failure.
+    if ("用户取消" in text or low in ("cancelled", "canceled")
+            or "interrupted" in low):
+        return ErrorKind.CANCELLED
     if "完整性校验失败" in text or "integrity" in low:
         return ErrorKind.INTEGRITY_FAILED
     if ("库缺失" in text or "引擎库缺失" in text
