@@ -360,10 +360,20 @@ def test_retry_uses_each_attempts_own_output():
 # ── 4. cancellation keeps its own classification ──
 
 def test_cancel_before_native_call_is_cancelled_not_failed():
-    """A cancel must not be reported as an unclassified failure."""
-    result = run_quadwild(
-        _cube_mesh(), target_face_count=100, keep_sharp=False,
-        cancel_check=lambda: True,
-    )
+    """A cancel must not be reported as an unclassified failure.
+
+    The availability probe is forced to True here: on a machine without
+    the native libraries the pipeline fails on the missing DLL before it
+    ever reaches the cancel check, which would test the wrong branch.
+    """
+    original_available = quadwild.is_quadwild_available
+    quadwild.is_quadwild_available = lambda: True
+    try:
+        result = run_quadwild(
+            _cube_mesh(), target_face_count=100, keep_sharp=False,
+            cancel_check=lambda: True,
+        )
+    finally:
+        quadwild.is_quadwild_available = original_available
     assert result.success is False
     assert result.error_kind == ErrorKind.CANCELLED, result.error_kind
