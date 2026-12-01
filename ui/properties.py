@@ -25,6 +25,8 @@ from bpy.props import (
 )
 from bpy.types import PropertyGroup
 
+from ..engines.base import engine_items
+
 
 class AutoTopoProperties(PropertyGroup):
     """Property group for AutoTopo parameters."""
@@ -34,18 +36,12 @@ class AutoTopoProperties(PropertyGroup):
     engine: EnumProperty(
         name="Algorithm Engine",
         description="Retopology algorithm engine",
-        items=[
-            ('autoremesher', "AutoRemesher (fast quad)",
-             "AutoRemesher (MIT): isotropic remeshing + parameterization + "
-             "quad extraction; very high quad ratio and fast"),
-            ('quadriflow', "QuadriFlow (field-aligned)",
-             "QuadriFlow (MIT, SIGGRAPH 2020): direction-field alignment + "
-             "global parameterization; even layout, scales to high face counts"),
-            ('quadwild', "QuadWild (high quality)",
-             "QuadWild (SIGGRAPH Asia 2019): cross-field quantization + ILP "
-             "final quadrangulation; clean interior quads, a few transition "
-             "triangles at singularities"),
-        ],
+        # Generated from the engine registry, so adding an engine needs no
+        # edit here. The order is the registry order. The labels are the
+        # engines' own (Chinese) labels, which is what the catalog used to
+        # translate the hard-coded English source strings into, so the
+        # panel shows the same text as before.
+        items=engine_items(),
         default='autoremesher',
     )
 
