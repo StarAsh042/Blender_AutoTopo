@@ -56,6 +56,21 @@ from .base import (CancelRequested, ErrorKind, RemeshEngine, SettingSpec,
 
 # ── ctypes structure definitions (match QuadWild native headers) ──
 
+class EngineFailure(RuntimeError):
+    """A stage failed with a known ErrorKind.
+
+    ``run_quadwild`` maps expected failures onto ``RetopoResult`` in one
+    place. Raising this instead of a bare ``RuntimeError`` keeps the
+    classification (timeout, missing output, native return code, ...)
+    attached to the failure instead of degrading to ``ErrorKind.UNKNOWN``
+    in the generic ``except``.
+    """
+
+    def __init__(self, message: str, kind=None):
+        super().__init__(message)
+        self.kind = kind
+
+
 class Parameters(Structure):
     _fields_ = [
         ('remesh', c_bool),
@@ -745,10 +760,21 @@ def run_quadwild(
         # Stage 2: field tracing
         report("Tracing streamlines...", 40.0 if adaptive_density else 45.0)
         t0 = time.time()
-        qw.trace()
+        traced_ok = qw.trace()
         logger.info(f"Stage timing: trace {time.time() - t0:.2f}s")
+        # trace2 returns a bool; False means the native tracer gave up.
+        # Trusting only the output file would report the failure one stage
+        # later, as a missing file rather than a failed trace.
+        if not traced_ok:
+            raise EngineFailure(
+                "QuadWild 流线追踪失败（trace2 返回 false）",
+                ErrorKind.NO_OUTPUT,
+            )
         if not os.path.isfile(qw.traced_path):
-            raise RuntimeError("QuadWild 流线追踪未生成输出")
+            raise EngineFailure(
+                "QuadWild 流线追踪未生成输出",
+                ErrorKind.NO_OUTPUT,
+            )
         if cancelled():
             raise CancelRequested()
         _check_budget(time_start, "Tracing streamlines")
@@ -767,12 +793,38 @@ def run_quadwild(
                 "Quadrangulation...",
                 quad_base_pct + attempt * 5.0,
             )
+            # Clear this attempt's candidate outputs first. quadPatches
+            # writes into fixed filenames, so a file left by the previous
+            # attempt would otherwise be read back as if this attempt had
+            # produced it.
+            for stale in (qw.output_smoothed_path, qw.output_path):
+                try:
+                    os.remove(stale)
+                except OSError:
+                    pass
+
             t0 = time.time()
-            qw.quadrangulate(scale_fact, qr_overrides)
-            if not os.path.isfile(output_path):
-                output_path = qw.output_path
-            if not os.path.isfile(output_path):
-                raise RuntimeError("QuadWild 四边面化未生成输出")
+            quad_code = qw.quadrangulate(scale_fact, qr_overrides)
+            # quadPatches returns an int status; 0 is success. Ignoring it
+            # meant a failed solve was noticed only if the output file
+            # happened to be missing, so a stale file left by an earlier
+            # attempt could stand in for a failed one.
+            if quad_code != 0:
+                raise EngineFailure(
+                    f"QuadWild 四边面化失败（quadPatches 返回 {quad_code}）",
+                    ErrorKind.NO_OUTPUT,
+                )
+            # Resolve this attempt's own output file; never reuse a path
+            # left over from a previous iteration.
+            attempt_path = qw.output_smoothed_path
+            if not os.path.isfile(attempt_path):
+                attempt_path = qw.output_path
+            if not os.path.isfile(attempt_path):
+                raise EngineFailure(
+                    "QuadWild 四边面化未生成输出",
+                    ErrorKind.NO_OUTPUT,
+                )
+            output_path = attempt_path
 
             _, out_faces = read_obj(output_path)
             n_faces_out = len(out_faces)
@@ -875,7 +927,9 @@ def run_quadwild(
     except Exception as e:
         import traceback
         result.success = False
-        result.error_kind = ErrorKind.UNKNOWN
+        # EngineFailure carries the classification of the stage that
+        # failed; anything else is genuinely unclassified.
+        result.error_kind = getattr(e, "kind", None) or ErrorKind.UNKNOWN
         result.error_message = str(e)
         logger.error(f"QuadWild engine failed:\n{traceback.format_exc()}")
     finally:
