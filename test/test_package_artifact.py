@@ -85,10 +85,24 @@ _WALK_EXCLUDES = {
 }
 
 
+def _fail_or_skip(message):
+    """Fail in CI, skip locally.
+
+    Locally, a missing or stale zip just means "run the packaging step
+    first", so skipping is the useful behaviour. In CI the workflow builds
+    the zip immediately before pytest, so the artifact is supposed to
+    exist and be current. Skipping there would silently drop six checks,
+    which is exactly how they went unnoticed before.
+    """
+    if os.environ.get("GITHUB_ACTIONS") or os.environ.get("CI"):
+        pytest.fail(message + "（CI 环境下不接受跳过）")
+    pytest.skip(message)
+
+
 def _skip_if_stale():
-    """Skip with a clear message when the artifact is missing or outdated."""
+    """Skip locally, fail in CI, when the artifact is missing or outdated."""
     if not os.path.exists(ZIP_PATH):
-        pytest.skip(
+        _fail_or_skip(
             "打包产物尚未生成：先运行 `python scripts/package_addon.py` "
             "生成 dist/Blender_AutoTopo-2.3.0.zip"
         )
@@ -111,7 +125,7 @@ def _skip_if_stale():
             if mtime > newest:
                 newest, newest_file = mtime, rel
     if newest > zip_mtime + 1:
-        pytest.skip(
+        _fail_or_skip(
             f"打包产物已过期（{newest_file} 比 zip 更新）：重新运行 "
             "`python scripts/package_addon.py` 后重试"
         )
