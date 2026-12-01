@@ -184,6 +184,13 @@ jobs:
           print(f"package OK: {zp.name} ({len(names)} entries, version {bl_version})")
           PY
 
+      # Close the loop: the zip ships its own manifest, so re-hash every
+      # binary *inside* the archive against that manifest. A stale manifest
+      # or a half-updated bin/ would otherwise ship a package that its own
+      # runtime verifier refuses to load.
+      - name: Verify packaged binaries against the shipped manifest
+        run: python tools/verify_zip_integrity.py dist/Blender_AutoTopo-*.zip
+
       - name: Write SHA256SUMS
         run: |
           set -euo pipefail
