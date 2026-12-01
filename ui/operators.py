@@ -17,7 +17,7 @@ from bpy.props import IntProperty
 
 from ..utils.logger import logger
 from ..utils.mesh_io import blender_to_mesh_data, mesh_data_to_blender
-from ..engines.base import get_engine
+from ..engines.base import CancelRequested, ErrorKind, get_engine
 from .i18n import t
 
 
@@ -74,123 +74,148 @@ _source_matrix = None
 _cancel_requested = False
 
 
+# User-facing text and recovery step for each failure class. Engines choose
+# the ErrorKind; the wording lives here, so rewording an engine message can
+# never change what the user is told, and every engine reporting the same
+# kind gets the same advice.
+_ERROR_MESSAGES = {
+    ErrorKind.CANCELLED:
+        "Cancelled: the retopology job was aborted. "
+        "Adjust the parameters and try again.",
+    ErrorKind.INTEGRITY_FAILED:
+        "Built-in binary integrity check failed: the files may have "
+        "been tampered with or the version does not match. Reinstall "
+        "the addon or update bin/integrity.json and try again.",
+    ErrorKind.LIBRARY_MISSING:
+        "QuadWild libraries are missing: make sure lib_quadwild.dll "
+        "and lib_quadpatches.dll are in the addon's bin/quadwild "
+        "directory, then restart Blender and try again.",
+    ErrorKind.ENGINE_EXIT_CODE:
+        "The engine process failed: exit code {code}. The input "
+        "mesh is probably too complex for this engine. Try another "
+        "engine, lower the target face count, or reduce the mesh "
+        "detail, then retry. See the log for details.",
+    ErrorKind.TIMEOUT:
+        "The engine timed out: the mesh is too heavy for it to "
+        "finish in time. Lower the target face count, simplify the "
+        "mesh, or choose another engine, then retry. See the log for "
+        "details.",
+    ErrorKind.DISCONNECTED_SHELLS:
+        "QuadWild cannot handle this mesh: it is split into too many "
+        "separate pieces, which this engine cannot solve in "
+        "reasonable time. Merge the parts into a single surface "
+        "(Voxel Remesh or Merge by Distance) or choose another "
+        "engine, then retry.",
+    ErrorKind.EXECUTABLE_MISSING:
+        "External executable not found: make sure the engine is "
+        "bundled or set the correct executable path in the addon "
+        "preferences, then try again.",
+    ErrorKind.NUMPY_MISSING:
+        "Python dependency numpy is missing: install numpy for "
+        "Blender's bundled Python (or use the official Blender "
+        "build) and try again.",
+    ErrorKind.OUTPUT_CREATE_FAILED:
+        "Failed to create the output mesh: check that the input "
+        "mesh is valid. See the log for details.",
+    ErrorKind.INVALID_INPUT:
+        "Invalid mesh data: make sure the selected object is a valid "
+        "mesh (check it in Edit Mode and remove zero-area faces), "
+        "then try again.",
+    ErrorKind.UNKNOWN_ENGINE:
+        "Unknown algorithm engine: select an engine again in the "
+        "panel and retry.",
+    ErrorKind.NO_OUTPUT:
+        "The engine produced no valid output: try lowering the "
+        "target face count, disabling adaptive density, or relaxing "
+        "the tolerance, then retry.",
+}
+
+
+def _kind_of(err) -> ErrorKind:
+    """Best-effort classification for a bare exception (legacy path).
+
+    New code passes an ``ErrorKind`` straight in. Engines that still hand a
+    raw exception or string to the operator are classified here so the
+    message stays specific instead of degrading to a generic failure.
+    """
+    if err is None:
+        return ErrorKind.UNKNOWN
+    if isinstance(err, (CancelRequested, InterruptedError)):
+        return ErrorKind.CANCELLED
+    text = str(err).strip()
+    low = text.lower()
+    # Legacy engines and callers still signal cancellation with the Chinese
+    # phrase or an English "cancelled"/"interrupted" word. New code raises
+    # CancelRequested or sets ErrorKind.CANCELLED; this keeps the old paths
+    # working instead of degrading them to a generic failure.
+    if ("用户取消" in text or low in ("cancelled", "canceled")
+            or "interrupted" in low):
+        return ErrorKind.CANCELLED
+    if "完整性校验失败" in text or "integrity" in low:
+        return ErrorKind.INTEGRITY_FAILED
+    if ("库缺失" in text or "引擎库缺失" in text
+            or "lib_quadwild" in low or "lib_quadpatches" in low
+            or ("quadwild" in low and "filenotfound" in low)):
+        return ErrorKind.LIBRARY_MISSING
+    if "执行失败（退出码" in text or "退出码" in text or "exit code" in low \
+            or "returncode" in low:
+        return ErrorKind.ENGINE_EXIT_CODE
+    if "超时" in text or "timed out" in low or "timeout" in low:
+        return ErrorKind.TIMEOUT
+    if "disconnected shells" in low:
+        return ErrorKind.DISCONNECTED_SHELLS
+    if ("未找到" in text or "not found" in low or "no such file" in low
+            or "找不到" in text or "filenotfound" in low):
+        return ErrorKind.EXECUTABLE_MISSING
+    if ("numpy" in low or "no module named" in low
+            or "modulenotfounderror" in low or "importerror" in low):
+        return ErrorKind.NUMPY_MISSING
+    if "创建网格失败" in text or "创建输出网格" in text:
+        return ErrorKind.OUTPUT_CREATE_FAILED
+    if ("无效的网格" in text or "validate" in low
+            or ("invalid" in low and "mesh" in low)):
+        return ErrorKind.INVALID_INPUT
+    if "未知引擎" in text or "unknown engine" in low:
+        return ErrorKind.UNKNOWN_ENGINE
+    if ("未生成输出" in text or "输出网格为空" in text
+            or "输出网格无效" in text or "四边面过少" in text):
+        return ErrorKind.NO_OUTPUT
+    return ErrorKind.UNKNOWN
+
+
 def _to_friendly_error(err) -> str:
-    """Map an internal exception to a user-facing message + next step.
+    """Map a failure to the user-facing message for its ErrorKind.
 
-    The user must not see a raw ``ValueError: ...`` traceback; the full
-    stack is written to the log by the caller. Unknown errors keep only a
-    short single-line summary.
-
-    The *matching* keywords stay in Chinese on purpose: they mirror the
-    internal exception strings raised by the engines, which are not
-    translated. Only the returned message is localized.
+    ``err`` is either an :class:`ErrorKind` or a legacy exception / string.
+    The raw exception text never reaches the user; the caller logs it. An
+    unclassified failure keeps a short single-line summary so the cause is
+    not swallowed.
     """
     if err is None:
         return t("Processing failed: an unknown error occurred. "
                  "See the log for details.")
 
-    text = str(err).strip()
-    low = text.lower()
+    if isinstance(err, ErrorKind):
+        kind = err
+        text = ""
+    else:
+        kind = _kind_of(err)
+        text = str(err).strip()
 
-    # User cancelled
-    if "用户取消" in text or low in ("cancelled", "canceled") \
-            or "interrupted" in low:
-        return t("Cancelled: the retopology job was aborted. "
-                 "Adjust the parameters and try again.")
+    message = _ERROR_MESSAGES.get(kind)
+    if message is not None:
+        if kind is ErrorKind.ENGINE_EXIT_CODE:
+            code_match = re.search(r"(\d{6,})", text)
+            code = code_match.group(1) if code_match else "?"
+            if code.isdigit():
+                code = f"{code} / 0x{int(code):08X}"
+            return t(message, code=code)
+        return t(message)
 
-    # Built-in binary integrity check failed (tampered / version mismatch).
-    # Must run before the "missing executable / library" branch, otherwise
-    # it would be misreported as a missing file.
-    if "完整性校验失败" in text or "integrity" in low:
-        return t("Built-in binary integrity check failed: the files may have "
-                 "been tampered with or the version does not match. Reinstall "
-                 "the addon or update bin/integrity.json and try again.")
-
-    # QuadWild native libraries missing
-    if ("库缺失" in text or "引擎库缺失" in text
-            or "lib_quadwild" in low or "lib_quadpatches" in low
-            or ("quadwild" in low and "filenotfound" in low)):
-        return t("QuadWild libraries are missing: make sure lib_quadwild.dll "
-                 "and lib_quadpatches.dll are in the addon's bin/quadwild "
-                 "directory, then restart Blender and try again.")
-
-    # Engine process crashed or exited non-zero. Must run before the
-    # "missing executable" branch: those messages name the engine
-    # ("QuadriFlow 执行失败（退出码 ...）"), so a substring test on the
-    # engine name would otherwise swallow the real cause.
-    if "执行失败（退出码" in text or "exit code" in low \
-            or "returncode" in low or "退出码" in text:
-        code_match = re.search(r"(\d{6,})", text)
-        code = code_match.group(1) if code_match else "?"
-        if code.isdigit():
-            code = f"{code} / 0x{int(code):08X}"
-        return t("The engine process failed: exit code {code}. The input "
-                 "mesh is probably too complex for this engine. Try another "
-                 "engine, lower the target face count, or reduce the mesh "
-                 "detail, then retry. See the log for details.", code=code)
-
-    # Engine ran longer than its wall-clock budget. Covers every engine: the
-    # AutoRemesher / QuadriFlow subprocess timeouts and QuadWild's between-stage
-    # budget all carry "超时" or "timed out".
-    if "超时" in text or "timed out" in low or "timeout" in low:
-        return t("The engine timed out: the mesh is too heavy for it to "
-                 "finish in time. Lower the target face count, simplify the "
-                 "mesh, or choose another engine, then retry. See the log for "
-                 "details.")
-
-    # QuadWild rejects fragmented input up front: it cannot interrupt its own
-    # native solve, so hundreds of separate shells would hang the addon.
-    if "disconnected shells" in low:
-        return t("QuadWild cannot handle this mesh: it is split into too many "
-                 "separate pieces, which this engine cannot solve in "
-                 "reasonable time. Merge the parts into a single surface "
-                 "(Voxel Remesh or Merge by Distance) or choose another "
-                 "engine, then retry.")
-
-    # Executable missing (AutoRemesher / QuadriFlow). Deliberately narrow:
-    # only genuine "cannot find the file" phrasing qualifies, never a bare
-    # engine name or the substring "exe".
-    if ("未找到" in text or "not found" in low or "no such file" in low
-            or "找不到" in text or "filenotfound" in low):
-        return t("External executable not found: make sure the engine is "
-                 "bundled or set the correct executable path in the addon "
-                 "preferences, then try again.")
-
-    # numpy missing
-    if ("numpy" in low or "no module named" in low
-            or "modulenotfounderror" in low or "importerror" in low):
-        return t("Python dependency numpy is missing: install numpy for "
-                 "Blender's bundled Python (or use the official Blender "
-                 "build) and try again.")
-
-    # Output mesh creation failed
-    if "创建网格失败" in text or "创建输出网格" in text:
-        return t("Failed to create the output mesh: check that the input "
-                 "mesh is valid. See the log for details.")
-
-    # Invalid mesh data
-    if ("无效的网格" in text or "validate" in low
-            or ("invalid" in low and "mesh" in low)):
-        return t("Invalid mesh data: make sure the selected object is a valid "
-                 "mesh (check it in Edit Mode and remove zero-area faces), "
-                 "then try again.")
-
-    # Unknown engine
-    if "未知引擎" in text or "unknown engine" in low:
-        return t("Unknown algorithm engine: select an engine again in the "
-                 "panel and retry.")
-
-    # Engine produced no valid output
-    if ("未生成输出" in text or "输出网格为空" in text
-            or "输出网格无效" in text or "四边面过少" in text):
-        return t("The engine produced no valid output: try lowering the "
-                 "target face count, disabling adaptive density, or relaxing "
-                 "the tolerance, then retry.")
-
-    # Unknown error: keep a short single-line summary
+    # Unclassified: keep a short single-line summary so the cause survives.
     summary = " ".join(text.split())
     if not summary:
-        summary = type(err).__name__
+        summary = type(err).__name__ if err is not None else "unknown error"
     elif len(summary) > 120:
         summary = summary[:117] + "..."
     return t("Processing failed: {summary} (see the log for details)",
@@ -271,7 +296,8 @@ def _poll_timer():
     if _pipeline_error:
         err = _pipeline_error
         _pipeline_error = ""
-        is_cancel = err in ("用户取消", "Cancelled")
+        is_cancel = (err == ErrorKind.CANCELLED.value
+                    or _kind_of(err) is ErrorKind.CANCELLED)
         for scene in bpy.data.scenes:
             if hasattr(scene, 'auto_topo'):
                 if is_cancel:
@@ -456,7 +482,7 @@ def _run_engine_thread(engine_cls, input_mesh, target_face_count, settings):
     global _pipeline_result, _pipeline_error, _cancel_requested
     try:
         if _cancel_requested:
-            _pipeline_error = "用户取消"
+            _pipeline_error = ErrorKind.CANCELLED.value
             _cancel_requested = False
             return
         result = engine_cls.run(
@@ -466,8 +492,9 @@ def _run_engine_thread(engine_cls, input_mesh, target_face_count, settings):
             progress_callback=_progress_callback,
             cancel_check=lambda: _cancel_requested,
         )
-        if not result.success and result.error_message == "用户取消":
-            _pipeline_error = "用户取消"
+        if not result.success \
+                and result.error_kind is ErrorKind.CANCELLED:
+            _pipeline_error = ErrorKind.CANCELLED.value
         else:
             _pipeline_result = result
     except Exception as e:
