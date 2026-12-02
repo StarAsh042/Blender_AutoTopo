@@ -18,6 +18,7 @@ Responsibilities:
 
 import importlib.util
 import os
+import re
 import sys
 import warnings
 
@@ -44,7 +45,56 @@ _BLENDER_SKIP_REASON = (
 )
 
 
+_CI_YML = os.path.join(
+    os.path.dirname(_HERE), ".github", "workflows", "ci.yml")
+
+
+def _ci_blender_matrix():
+    """File names listed in the Windows Blender test matrix in ci.yml.
+
+    Parsed with a regex rather than a YAML library: only the quoted
+    ``"test/xxx.py"`` entries inside ``$tests = @( ... )`` matter, and this
+    keeps the check dependency-free in every environment pytest runs.
+    """
+    with open(_CI_YML, "r", encoding="utf-8") as f:
+        text = f.read()
+    block = re.search(r"\$tests\s*=\s*@\((.*?)\)", text, re.S)
+    if block is None:
+        pytest.fail(f"找不到 ci.yml 里的 Blender 测试矩阵：{_CI_YML}")
+    return set(re.findall(r"\"(test/[^\"]+\.py)\"", block.group(1)))
+
+
+def _blender_test_modules():
+    """``test/<name>.py`` modules that declare ``BLENDER_TEST = True``.
+
+    ``blender_install_smoke.py`` is excluded: it does not start with
+    ``test_`` and is run by its own CI step, not the matrix.
+    """
+    out = set()
+    for name in os.listdir(_HERE):
+        if not (name.startswith("test_") and name.endswith(".py")):
+            continue
+        path = os.path.join(_HERE, name)
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            if re.search(r"^BLENDER_TEST\s*=\s*True", f.read(), re.M):
+                out.add("test/" + name)
+    return out
+
+
+def _check_blender_matrix_coverage():
+    """A marked Blender test missing from ci.yml is a collection error."""
+    matrix = _ci_blender_matrix()
+    marked = _blender_test_modules()
+    missing = sorted(marked - matrix)
+    if missing:
+        raise pytest.UsageError(
+            "这些测试标了 BLENDER_TEST=True 却不在 ci.yml 的 Windows "
+            f"Blender 测试矩阵里，永远不会被执行：{missing}。"
+        )
+
+
 def pytest_collection_modifyitems(config, items):
+    _check_blender_matrix_coverage()
     has_bpy = _bpy_available()
     for item in items:
         module = getattr(item, "module", None)
