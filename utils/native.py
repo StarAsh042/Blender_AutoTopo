@@ -1,6 +1,6 @@
 """Optional C++ acceleration layer for Blender AutoTopo.
 
-Loads ``bin/autotopo_native.dll`` (built from ``native/autotopo_native.cpp``)
+Loads ``bin/autotopo_native.dll`` (built from ``native/autotopo_native/src/lib.rs``)
 through ctypes and exposes thin, numpy-friendly wrappers for the two
 hot paths that are otherwise pure-Python:
 
@@ -38,11 +38,9 @@ import numpy as np
 from . import integrity
 from .logger import logger
 
-# ABI revision implemented by native/autotopo_native.cpp. Bump both
+# ABI revision implemented by native/autotopo_native/src/lib.rs. Bump both
 # together whenever the C signatures change.
 _EXPECTED_ABI = 1
-
-_LIB_BASENAME = 'autotopo_native'
 
 # Module-level cache. ``_tried`` distinguishes "not yet attempted" from
 # "attempted and unavailable".

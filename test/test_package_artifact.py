@@ -32,7 +32,18 @@ import _pkgload  # noqa: E402
 _pkgload._ensure_packages()
 
 _PROJECT_ROOT = os.path.dirname(_HERE)
-ZIP_PATH = os.path.join(_PROJECT_ROOT, "dist", "Blender_AutoTopo-2.3.0.zip")
+# Version has one source: bl_info in __init__.py. Load the packager by
+# path (it imports no bpy) and reuse its parser instead of a literal.
+import importlib.util as _ilu
+_pkg_spec = _ilu.spec_from_file_location(
+    "_autotopo_package_addon",
+    os.path.join(_PROJECT_ROOT, "scripts", "package_addon.py"),
+)
+_pkg_mod = _ilu.module_from_spec(_pkg_spec)
+_pkg_spec.loader.exec_module(_pkg_mod)
+ZIP_PATH = os.path.join(
+    _PROJECT_ROOT, "dist", f"Blender_AutoTopo-{_pkg_mod.addon_version()}.zip"
+)
 PREFIX = "Blender_AutoTopo/"
 
 # Compressed archive with its native binaries is ~24.6 MB. The budget
@@ -104,7 +115,7 @@ def _skip_if_stale():
     if not os.path.exists(ZIP_PATH):
         _fail_or_skip(
             "打包产物尚未生成：先运行 `python scripts/package_addon.py` "
-            "生成 dist/Blender_AutoTopo-2.3.0.zip"
+            f"生成 dist/Blender_AutoTopo-{_pkg_mod.addon_version()}.zip"
         )
     zip_mtime = os.path.getmtime(ZIP_PATH)
     newest = 0.0
