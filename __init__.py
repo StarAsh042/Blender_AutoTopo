@@ -1,6 +1,6 @@
-"""Blender AutoTopo - Automatic Retopology Plugin.
+"""Blender AutoTopology - Automatic Retopology Plugin.
 
-A Blender 3.4+ addon for automatic retopology with
+A Blender 4.5+ addon for automatic retopology with
 silhouette preservation. Generates quad-dominant meshes
 from high-poly source geometry.
 
@@ -8,11 +8,11 @@ Core Design Principle: Silhouette fidelity > quad purity.
 """
 
 bl_info = {
-    "name": "AutoTopo",
+    "name": "AutoTopology",
     "author": "AutoTopo Team",
-    "version": (2, 3, 1),
-    "blender": (3, 4, 0),
-    "location": "View3D > Sidebar > AutoTopo",
+    "version": (2, 4, 0),
+    "blender": (4, 5, 0),
+    "location": "View3D > Sidebar > AutoTopology",
     "description": "Automatic retopology with silhouette preservation",
     "category": "Mesh",
 }

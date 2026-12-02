@@ -1,4 +1,4 @@
-"""zh_CN translation catalog for AutoTopo.
+"""zh_HANS translation catalog for AutoTopology.
 
 Blender's translation API keys entries by the source string itself
 (msgid), so every key here must stay byte-identical to the literal used
@@ -12,7 +12,7 @@ Two contexts are registered for every entry:
   context, so a msgid that collides with a built-in UI word (e.g.
   ``"Engine"``) will show the built-in translation. Use distinct wording
   for strings that must be exact.
-* ``("AutoTopo", msgid)`` — used by :func:`ui.i18n.t` for runtime
+* ``("AutoTopology", msgid)`` — used by :func:`ui.i18n.t` for runtime
   strings (operator reports, status lines, result summaries). This
   context is private to the addon and is not shadowed by built-ins.
 
@@ -20,10 +20,10 @@ Only user-visible strings belong here. Log messages, internal exception
 keywords and code comments are intentionally not translated.
 """
 
-# msgid -> zh_CN text. Registered under both contexts below.
+# msgid -> zh_HANS text. Registered under every context below.
 _ENTRIES = {
     # ── Panel / runtime ──
-    "AutoTopo": "自动拓扑",
+    "AutoTopology": "自动拓扑",
     "Algorithm Engine": "算法引擎",
     "Unknown engine. Select it again.": "未知引擎，请重新选择",
     "Engine unavailable": "引擎暂不可用",
@@ -44,14 +44,13 @@ _ENTRIES = {
     "Mirror across the YZ plane at the world origin": "沿 YZ 平面镜像（世界原点）",
     "Mirror across the XZ plane at the world origin": "沿 XZ 平面镜像（世界原点）",
     "Mirror across the XY plane at the world origin": "沿 XY 平面镜像（世界原点）",
-    "Mirror the input across this world-origin plane before retopology, so the generated topology stays parallel to the mirror axis and the two halves match":
-        "拓扑前先按该世界原点平面镜像输入，使生成的布线尽量与该轴平行、两半保持一致",
+    "Cut the mesh at this world-origin plane, remesh only one half and mirror the result, so the seam lands on the plane and the generated topology runs parallel to the mirror axis":
+        "按该世界原点平面切半，只对一半做重拓扑再镜像结果，使接缝落在镜像面上、生成的布线沿镜像轴平行",
     "Weld vertices that land on the mirror plane after retopology, so the two halves form one continuous surface":
         "拓扑后焊接落在镜像面上的顶点，让两半连成一张连续的表面",
     "Mirror Axis": "镜像轴",
     "Merge At Seam": "接缝焊接",
     "Plane: world origin": "镜像面：世界原点",
-    "Progress [{bar}] {pct:.0f}%": "进度 [{bar}] {pct:.0f}%",
     "Step: {step}": "步骤: {step}",
     "Cancel": "取消",
     "Engine": "算法引擎",
@@ -292,8 +291,8 @@ TRANSLATIONS = {
         # stay English even though '*'/runtime strings are translated
         # (issue #7).
         **{(context, msgid): text
-           for context in ("*", "AutoTopo", "Operator", "RNA")
+           for context in ("*", "AutoTopology", "Operator", "RNA")
            for msgid, text in _ENTRIES.items()},
     }
-    for locale in ("zh_HANS", "zh_CN")
+    for locale in ("zh_HANS",)
 }

@@ -74,9 +74,10 @@ class AutoTopoProperties(PropertyGroup):
     # 避免用户以为它会跟随游标。
     mirror_axis: EnumProperty(
         name="Mirror Axis",
-        description="Mirror the input across this world-origin plane before "
-                    "retopology, so the generated topology stays parallel to "
-                    "the mirror axis and the two halves match",
+        description="Cut the mesh at this world-origin plane, remesh only "
+                    "one half and mirror the result, so the seam lands on the "
+                    "plane and the generated topology runs parallel to the "
+                    "mirror axis",
         items=[
             ('NONE', "Off", "No mirroring"),
             ('X', "X", "Mirror across the YZ plane at the world origin"),
