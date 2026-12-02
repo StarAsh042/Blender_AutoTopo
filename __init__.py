@@ -133,6 +133,7 @@ def unregister():
         AUTOTOPO_OT_Retopologize,
         AUTOTOPO_OT_Cancel,
         AUTOTOPO_OT_SetFaceCount,
+        _release_source_lock,
         _stop_poll_timer,
     )
     from .ui.preferences import AUTOTOPO_Preferences
@@ -140,6 +141,11 @@ def unregister():
     # Stop the polling timer before class unregistration so its callback
     # cannot fire against classes that are being torn down.
     _stop_poll_timer()
+
+    # Unlock the source object if a run left it locked. Without this a failed
+    # disable/enable cycle would leave the mesh unselectable with no panel
+    # left to unlock it from.
+    _release_source_lock()
 
     # Release the native libraries in ``finally`` so a failure in any
     # unregister step cannot leave the DLLs loaded (Windows file lock).

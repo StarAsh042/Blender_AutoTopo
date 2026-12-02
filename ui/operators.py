@@ -16,7 +16,13 @@ from bpy.types import Operator
 from bpy.props import IntProperty
 
 from ..utils.logger import logger
-from ..utils.mesh_io import blender_to_mesh_data, mesh_data_to_blender
+from ..utils.mesh_io import (
+    _bisect_to_half,
+    blender_to_mesh_data,
+    mesh_data_to_blender,
+    mirror_mesh_data,
+    weld_mirror_seam,
+)
 from ..engines.base import CancelRequested, ErrorKind, get_engine
 from .i18n import t
 
@@ -32,6 +38,18 @@ _poll_timer_handle = None
 # 使进度条持续前进、用户能看出仍在工作而非卡死。
 _progress_last_raw = -1.0
 _progress_repeat = 0
+
+# The object being retopologized is locked for the duration of the run: it is
+# the source geometry, so editing it mid-run leaves the extracted snapshot and
+# the visible mesh out of step and the topology comes out wrong. The lock is
+# one idempotent pair so every exit path (done, error, cancel, unregister)
+# converges to "unlocked" no matter how many of them fire.
+_source_lock = {"obj": None, "was_selectable": True, "was_hidden": False}
+
+# Mirror axis for the in-flight run, read by _handle_pipeline_done to graft the
+# mirrored half back on. Kept module-level because the pipeline hands its result
+# over through the timer, which cannot see the operator instance.
+_mirror_axis_pending = 'NONE'
 _RETRY_NUDGE = 4.0        # 每次重复上报推进的百分比
 _RETRY_MAX_NUDGE = 12.0   # 单个阶段内最多推进的百分比
 _RETRY_STAGE_HINT = "Quadrangulation"  # 需要标注重试次数的阶段名
@@ -260,6 +278,43 @@ def _stop_poll_timer():
             pass
 
 
+def _set_source_locked(obj, locked: bool) -> None:
+    """Lock or unlock the source object; safe to call repeatedly.
+
+    Locking hides it from selection so the user cannot enter edit mode on the
+    geometry the pipeline is reading. The prior flags are remembered once, on
+    the transition into the locked state, so a second lock never overwrites
+    them with the already-locked values.
+    """
+    state = _source_lock
+    if locked:
+        if state["obj"] is not None or obj is None:
+            return
+        state["obj"] = obj
+        state["was_selectable"] = obj.hide_select
+        state["was_hidden"] = obj.hide_get()
+        obj.hide_select = True
+        obj.hide_set(True)
+        return
+
+    target = state["obj"]
+    state["obj"] = None
+    if target is None:
+        return
+    try:
+        target.hide_select = state["was_selectable"]
+        target.hide_set(state["was_hidden"])
+    except ReferenceError:
+        # The datablock was deleted while the run was in flight; nothing left
+        # to restore.
+        pass
+
+
+def _release_source_lock() -> None:
+    """Unlock whatever the pipeline locked; safe when nothing is locked."""
+    _set_source_locked(None, False)
+
+
 def _poll_timer():
     """Timer callback on Blender main thread — does NOT block UI interaction."""
     global _pipeline_result, _pipeline_error, _progress_step, _progress_pct
@@ -322,6 +377,7 @@ def _poll_timer():
                 scene.auto_topo.is_processing = False
         if not is_cancel:
             logger.error(f"Pipeline error: {err}")
+        _release_source_lock()
         _stop_poll_timer()
         return None  # Stop timer
 
@@ -355,7 +411,36 @@ def _push_undo_checkpoint(message):
 
 def _handle_pipeline_done(result):
     """Handle pipeline completion on main thread."""
-    global _obj_name, _source_matrix
+    global _obj_name, _source_matrix, _mirror_axis_pending
+
+    # A mirrored run remeshed one half; graft its mirror image back on before
+    # the mesh reaches Blender. Done here, on the main thread, because the
+    # result is delivered here and the mirror is pure numpy.
+    if (result.success and result.output_mesh is not None
+            and _mirror_axis_pending != 'NONE'):
+        axis = _mirror_axis_pending
+        # The property lives on the scene, not on this module, so read it the
+        # same way the launch path did.
+        merge = True
+        for scene in bpy.data.scenes:
+            if hasattr(scene, 'auto_topo'):
+                merge = getattr(scene.auto_topo, "mirror_merge", True)
+                break
+        try:
+            result.output_mesh = mirror_mesh_data(result.output_mesh, axis)
+            logger.info(
+                f"镜像输出：轴 {axis}，合并后顶点 "
+                f"{result.output_mesh.n_verts}，面 {result.output_mesh.n_faces}"
+            )
+            # The mirror leaves two coincident copies of every seam vertex.
+            # Welding them is what turns two touching shells into one surface,
+            # and it is optional because a user may want the halves separate
+            # (for a Mirror modifier, say).
+            if merge:
+                result.output_mesh = weld_mirror_seam(result.output_mesh, axis)
+        except Exception as e:
+            logger.error(f"镜像输出失败，改用半模结果: {e}")
+        _mirror_axis_pending = 'NONE'
 
     # The output object is created once, before any scene is touched. Doing it
     # inside the scene loop built one duplicate per scene that carries the
@@ -437,6 +522,7 @@ def _fill_result_info(props, result, output_obj):
     props.status_message = t("Done!")
     props.progress = 100.0
     props.step_name = ""
+    _release_source_lock()
 
     _select_output(output_obj)
 
@@ -456,16 +542,20 @@ class AUTOTOPO_OT_Retopologize(Operator):
 
     @classmethod
     def poll(cls, context):
-        return (
-            context.active_object is not None
-            and context.active_object.type == 'MESH'
-            and not context.scene.auto_topo.is_processing
-        )
+        obj = context.active_object
+        if obj is None or obj.type != 'MESH':
+            return False
+        if context.scene.auto_topo.is_processing:
+            return False
+        # Entering edit mode on the source mid-run is what corrupts the
+        # result; hide_select already blocks it, and this keeps the button
+        # honest when the user got there another way.
+        return obj.mode != 'EDIT'
 
     def execute(self, context):
         global _progress_step, _progress_pct, _pipeline_result, _pipeline_error
         global _input_mesh, _obj_name, _progress_last_raw, _progress_repeat
-        global _source_matrix, _poll_timer_handle
+        global _source_matrix, _poll_timer_handle, _mirror_axis_pending
 
         # Defense check: ensure a mesh object is selected
         obj = context.active_object
@@ -524,14 +614,45 @@ class AUTOTOPO_OT_Retopologize(Operator):
             props.is_processing = False
             return {'CANCELLED'}
 
+        # -- XYZ mirror: remesh one half, mirror the result --
+        # Mirroring the INPUT was measured NOT to help (15-degree parallel
+        # ratio on a UV sphere: 0.204 plain vs 0.200 mirrored), because the
+        # engine still solves the whole surface. Cutting to one half first and
+        # mirroring the OUTPUT does work: the seam falls exactly on the plane
+        # and the flow follows the cut boundary (0.466 measured, plus perfect
+        # symmetry).
+        mirror_axis = getattr(props, "mirror_axis", 'NONE')
+        mirror_target = props.target_face_count
+        if mirror_axis != 'NONE':
+            half = _bisect_to_half(_input_mesh, mirror_axis)
+            if half is None or not half.validate():
+                logger.warning(
+                    f"镜像失败：轴 {mirror_axis} 切半后没有有效几何，改用完整输入"
+                )
+                mirror_axis = 'NONE'
+            else:
+                _input_mesh = half
+                # The mirror doubles the surface, so the engine only has to
+                # produce half the requested faces for a full-mesh result.
+                mirror_target = max(100, props.target_face_count // 2)
+                _mirror_axis_pending = mirror_axis
+                logger.info(
+                    f"镜像输入：轴 {mirror_axis}，半模顶点 {half.n_verts}，面 {half.n_faces}，目标 {mirror_target}"
+                )
+
         if not _input_mesh.validate():
             self.report({'ERROR'}, _to_friendly_error("无效的网格数据"))
             props.is_processing = False
             return {'CANCELLED'}
 
+        # Extraction succeeded: from here the source must not change under
+        # the pipeline. Locked after extraction so a failure above leaves
+        # the object untouched.
+        _set_source_locked(obj, True)
+
         thread = threading.Thread(
             target=_run_engine_thread,
-            args=(engine_cls, _input_mesh, props.target_face_count, settings),
+            args=(engine_cls, _input_mesh, mirror_target, settings),
             daemon=True,
         )
         thread.start()

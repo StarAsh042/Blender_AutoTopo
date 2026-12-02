@@ -68,6 +68,32 @@ class AutoTopoProperties(PropertyGroup):
         precision=1,
     )
 
+    # === XYZ 镜像（第 1 项） ===
+
+    # 镜像面固定为世界原点，不是 3D 光标。文档与面板提示都写死这一点，
+    # 避免用户以为它会跟随游标。
+    mirror_axis: EnumProperty(
+        name="Mirror Axis",
+        description="Cut the mesh at this world-origin plane, remesh only "
+                    "one half and mirror the result, so the seam lands on the "
+                    "plane and the generated topology runs parallel to the "
+                    "mirror axis",
+        items=[
+            ('NONE', "Off", "No mirroring"),
+            ('X', "X", "Mirror across the YZ plane at the world origin"),
+            ('Y', "Y", "Mirror across the XZ plane at the world origin"),
+            ('Z', "Z", "Mirror across the XY plane at the world origin"),
+        ],
+        default='NONE',
+    )
+
+    mirror_merge: BoolProperty(
+        name="Merge At Seam",
+        description="Weld vertices that land on the mirror plane after "
+                    "retopology, so the two halves form one continuous surface",
+        default=True,
+    )
+
     # === 内部状态（只读展示，不暴露给用户编辑） ===
 
     is_processing: BoolProperty(

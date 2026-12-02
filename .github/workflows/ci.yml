@@ -299,6 +299,9 @@ jobs:
             "test/test_mesh_io_zero_area.py",
             "test/test_mesh_io_normal_repair.py",
             "test/test_output_transform.py",
+            "test/test_mirror_axis.py",
+            "test/test_source_lock.py",
+            "test/test_advanced_subpanel.py",
             "test/test_undo_safety.py"
           )
           $failed = @()

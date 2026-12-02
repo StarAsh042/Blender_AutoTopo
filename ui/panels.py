@@ -94,6 +94,14 @@ class AUTOTOPO_PT_MainPanel(Panel):
             for key in shared:
                 box.prop(props, key)
 
+        # === XYZ mirror ===
+        box = layout.box()
+        box.label(text=t("Mirror"), icon='MOD_MIRROR')
+        box.prop(props, "mirror_axis", text="")
+        if props.mirror_axis != 'NONE':
+            box.prop(props, "mirror_merge")
+            box.label(text=t("Plane: world origin"), icon='INFO')
+
         # === Engine-specific settings (basic + collapsible advanced) ===
         self._draw_engine_settings(layout, props, engine_cls)
 
@@ -121,13 +129,18 @@ class AUTOTOPO_PT_MainPanel(Panel):
                 col.prop(props, spec.key)
 
         if advanced:
-            box = layout.box()
-            box.label(text=t("Advanced"), icon='SETTINGS')
-            col = box.column(align=True)
-            for spec in advanced:
-                if spec.show_if and not spec.show_if(props):
-                    continue
-                col.prop(props, spec.key)
+            # A real subpanel, closed by default: the advanced block was the
+            # single tallest part of the sidebar and pushed the Run button off
+            # screen. Users who never touch these keys now see one header row.
+            header, panel = layout.panel(
+                "autotopo_advanced", default_closed=True)
+            header.label(text=t("Advanced"), icon='SETTINGS')
+            if panel is not None:
+                col = panel.column(align=True)
+                for spec in advanced:
+                    if spec.show_if and not spec.show_if(props):
+                        continue
+                    col.prop(props, spec.key)
 
     @staticmethod
     def _draw_status(layout, props):

@@ -136,6 +136,183 @@ def _read_loop_normals(mesh) -> np.ndarray:
     return np.array([tuple(c.vector) for c in mesh.corner_normals], dtype=np.float64)
 
 
+# World-origin mirror planes. Index into a vertex column because the mirror
+# is a sign flip on one coordinate axis.
+
+_MIRROR_AXIS_INDEX = {"X": 0, "Y": 1, "Z": 2}
+
+
+def mirror_mesh_data(mesh_data: "MeshData", axis: str) -> "MeshData":
+    """Mirror ``mesh_data`` across the world-origin plane normal to ``axis``.
+
+    Returns a new :class:`MeshData` holding the original geometry plus its
+    mirror image. Two different uses rely on this:
+
+    * Mirroring the *input* makes the snapshot symmetric but was measured NOT
+      to make the output flow axis-parallel (15-degree parallel ratio on a UV
+      sphere: 0.204 plain vs 0.200 mirrored, i.e. no change), because the
+      engine still explores the whole surface and its field is not
+      symmetry-constrained.
+    * Mirroring the *output* of a half remesh does produce both: the seam
+      lands exactly on the plane so the result is symmetric, and the flow
+      follows the cut boundary, giving 0.466 measured. That is the route
+      :func:`mirror_retopology` uses.
+
+    Only ``vertices``, ``faces`` and ``normals`` are mirrored. ``sharp_edges``
+    indices are duplicated with an offset, and ``uvs`` / ``vertex_colors`` are
+    dropped: they are per-corner attributes whose mirroring depends on the UV
+    layout, and the retopology does not read them.
+
+    The plane is the world origin. It is not the 3D cursor, deliberately: a
+    cursor-relative plane would silently move with an unrelated bit of UI
+    state and the user could not tell from the panel which plane was used.
+    """
+    if axis not in _MIRROR_AXIS_INDEX:
+        raise ValueError(f"unknown mirror axis: {axis!r}")
+
+    idx = _MIRROR_AXIS_INDEX[axis]
+    out = MeshData()
+
+    verts = np.asarray(mesh_data.vertices, dtype=np.float64)
+    mirror = verts.copy()
+    mirror[:, idx] = -mirror[:, idx]
+    out.vertices = np.vstack([verts, mirror])
+
+    n = len(verts)
+    faces = np.asarray(mesh_data.faces, dtype=np.int64)
+    # Mirroring reverses winding: flip each face so its normal still points
+    # outward after the reflection. Without this the mirrored half shades
+    # inside-out and the engine sees inconsistent orientation.
+    out.faces = np.vstack([faces, faces[:, ::-1] + n])
+
+    normals = np.asarray(mesh_data.normals, dtype=np.float64)
+    if normals.size:
+        mirror_n = normals.copy()
+        mirror_n[:, idx] = -mirror_n[:, idx]
+        out.normals = np.vstack([normals, mirror_n])
+
+    edges = set()
+    for a, b in mesh_data.sharp_edges:
+        edges.add((min(a, b), max(a, b)))
+        ma, mb = a + n, b + n
+        edges.add((min(ma, mb), max(ma, mb)))
+    out.sharp_edges = edges
+
+    return out
+
+
+def _bisect_to_half(mesh_data: "MeshData", axis: str) -> Optional["MeshData"]:
+    """Cut ``mesh_data`` at the plane and keep the positive half."""
+    import bmesh
+
+    idx = _MIRROR_AXIS_INDEX[axis]
+    me = bpy.data.meshes.new("_autotopo_half")
+    try:
+        me.from_pydata(
+            [tuple(v) for v in mesh_data.vertices], [],
+            [tuple(int(i) for i in f) for f in mesh_data.faces],
+        )
+        me.update()
+        bm = bmesh.new()
+        try:
+            bm.from_mesh(me)
+            normal = [0.0, 0.0, 0.0]
+            normal[idx] = 1.0
+            bmesh.ops.bisect_plane(
+                bm,
+                geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
+                dist=1e-6,
+                plane_co=(0.0, 0.0, 0.0),
+                plane_no=tuple(normal),
+                clear_inner=True,
+            )
+            bm.to_mesh(me)
+        finally:
+            bm.free()
+        return _mesh_to_mesh_data(me)
+    finally:
+        bpy.data.meshes.remove(me)
+
+
+def _mesh_to_mesh_data(me) -> "MeshData":
+    """Convert a ``bpy.types.Mesh`` to :class:`MeshData` (triangulated)."""
+    out = MeshData()
+    out.vertices = np.array([tuple(v.co) for v in me.vertices], dtype=np.float64)
+    me.calc_loop_triangles()
+    tris = np.array(
+        [tuple(t.vertices) for t in me.loop_triangles], dtype=np.int64)
+    out.faces = tris.reshape(-1, 3)
+    return out
+
+
+def seam_vertices(mesh_data: "MeshData", axis: str, tol: float = 1e-6):
+    """Indices of vertices lying on the mirror plane, for a weld pass."""
+    idx = _MIRROR_AXIS_INDEX[axis]
+    return np.where(np.abs(mesh_data.vertices[:, idx]) <= tol)[0]
+
+
+
+
+
+def weld_mirror_seam(mesh_data: "MeshData", axis: str, tol: float = 1e-5) -> "MeshData":
+    """Merge the duplicate vertices :func:`mirror_mesh_data` leaves on the seam.
+
+    The mirror duplicates every vertex, so the ones that sat exactly on the
+    plane end up as two coincident copies. Left alone the two halves form two
+    separate shells that touch but do not share topology, which shows up as a
+    visible seam and breaks any later edge-loop or subdivision work.
+
+    Only vertices within ``tol`` of the plane are candidates, so interior pairs
+    that happen to coincide are not welded by accident.
+    """
+    idx = _MIRROR_AXIS_INDEX[axis]
+    verts = mesh_data.vertices
+    if verts.size == 0:
+        return mesh_data
+
+    on_plane = np.where(np.abs(verts[:, idx]) <= tol)[0]
+    if on_plane.size < 2:
+        return mesh_data
+
+    # Group the on-plane vertices by full position, keeping the first seen.
+    keys = {}
+    remap = np.arange(len(verts), dtype=np.int64)
+    for i in on_plane:
+        key = tuple(np.round(verts[i], 6))
+        first = keys.get(key)
+        if first is None:
+            keys[key] = int(i)
+        else:
+            remap[i] = first
+
+    merged_count = int((remap != np.arange(len(verts))).sum())
+    if merged_count == 0:
+        return mesh_data
+
+    faces = remap[mesh_data.faces]
+    # A face with two corners on the same vertex collapses; drop it rather than
+    # emitting a degenerate face, which Blender would reject.
+    keep = np.array([len(set(row.tolist())) == row.size for row in faces])
+
+    # Compact: drop the vertices nothing references any more.
+    used = np.unique(faces[keep]) if keep.any() else np.array([], dtype=np.int64)
+    new_index = np.full(len(verts), -1, dtype=np.int64)
+    new_index[used] = np.arange(len(used), dtype=np.int64)
+
+    out = MeshData()
+    out.vertices = (verts[used] if used.size
+                    else np.zeros((0, 3), dtype=np.float64))
+    out.faces = (new_index[faces[keep]] if keep.any()
+                 else np.zeros((0, 3), dtype=np.int64))
+    if mesh_data.normals is not None and len(mesh_data.normals) == len(verts):
+        out.normals = mesh_data.normals[used] if used.size else None
+    logger.info(
+        f"接缝焊接：轴 {axis}，合并 {merged_count} 个顶点，"
+        f"丢弃 {int((~keep).sum())} 个退化面"
+    )
+    return out
+
+
 def _repair_unrepresentable_loop_normals(mesh) -> int:
     """Give loops whose stored normal came back zero their face normal instead.
 

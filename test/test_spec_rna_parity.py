@@ -81,6 +81,8 @@ RNA_ONLY = {
     "engine",
     "is_processing",
     "last_result_info",
+    "mirror_axis",
+    "mirror_merge",
     "progress",
     "sharp_angle_threshold",
     "status_message",
@@ -91,7 +93,7 @@ RNA_ONLY = {
 #: Measured on the current tree. Changing the parameter surface forces an
 #: update here, which is the point: the numbers are the contract.
 EXPECTED_SPEC_KEYS = 33
-EXPECTED_RNA_KEYS = 41
+EXPECTED_RNA_KEYS = 43
 EXPECTED_OVERLAP = 33
 
 
