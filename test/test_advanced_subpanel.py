@@ -8,6 +8,9 @@ for _p in (_TEST_DIR, _PACKAGE_PARENT):
         sys.path.insert(0, _p)
 
 
+BLENDER_TEST = True
+
+
 def _run():
     import bpy
     import Blender_AutoTopo
@@ -36,4 +39,11 @@ def _run():
     print("=== ADVANCED SUBPANEL TEST PASSED ===")
 
 
-_run()
+def test_advanced_subpanel():
+    import pytest
+    pytest.importorskip("bpy", reason="requires Blender background mode")
+    _run()
+
+
+if __name__ == "__main__":
+    _run()
