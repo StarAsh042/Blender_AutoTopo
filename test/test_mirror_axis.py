@@ -125,6 +125,29 @@ def _run():
             _symmetric(r_full.output_mesh, 0), sym))
         assert sym > 0.99, "mirrored output must be symmetric: %.3f" % sym
 
+    # -- seam welding must join the two halves into one surface --
+    from Blender_AutoTopo.utils.mesh_io import weld_mirror_seam
+    if eng_cls.is_available():
+        unmerged = mirror_mesh_data(r_half.output_mesh, "X")
+        welded = weld_mirror_seam(unmerged, "X")
+        print("weld: %d -> %d verts, %d -> %d faces" % (
+            unmerged.n_verts, welded.n_verts,
+            unmerged.n_faces, welded.n_faces))
+        assert welded.n_verts < unmerged.n_verts, (
+            "welding must merge the duplicated seam vertices")
+        assert welded.validate(), "welded mesh must pass validate()"
+        # Two halves become one shell only if no vertex is left duplicated
+        # across the plane, which is the whole point of the weld.
+        dup = len(welded.vertices) - len(set(
+            map(tuple, np.round(welded.vertices, 6))))
+        assert dup == 0, "welded mesh still has %d duplicate vertices" % dup
+        print("welded seam, 0 duplicate vertices")
+
+        # Welding must be a no-op on an already welded mesh.
+        again = weld_mirror_seam(welded, "X")
+        assert again.n_verts == welded.n_verts, again.n_verts
+        print("weld is idempotent")
+
     props = bpy.context.scene.auto_topo
     assert props.mirror_axis == "NONE", props.mirror_axis
     assert props.mirror_merge is True

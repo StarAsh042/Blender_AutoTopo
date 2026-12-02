@@ -251,6 +251,68 @@ def seam_vertices(mesh_data: "MeshData", axis: str, tol: float = 1e-6):
     return np.where(np.abs(mesh_data.vertices[:, idx]) <= tol)[0]
 
 
+
+
+
+def weld_mirror_seam(mesh_data: "MeshData", axis: str, tol: float = 1e-5) -> "MeshData":
+    """Merge the duplicate vertices :func:`mirror_mesh_data` leaves on the seam.
+
+    The mirror duplicates every vertex, so the ones that sat exactly on the
+    plane end up as two coincident copies. Left alone the two halves form two
+    separate shells that touch but do not share topology, which shows up as a
+    visible seam and breaks any later edge-loop or subdivision work.
+
+    Only vertices within ``tol`` of the plane are candidates, so interior pairs
+    that happen to coincide are not welded by accident.
+    """
+    idx = _MIRROR_AXIS_INDEX[axis]
+    verts = mesh_data.vertices
+    if verts.size == 0:
+        return mesh_data
+
+    on_plane = np.where(np.abs(verts[:, idx]) <= tol)[0]
+    if on_plane.size < 2:
+        return mesh_data
+
+    # Group the on-plane vertices by full position, keeping the first seen.
+    keys = {}
+    remap = np.arange(len(verts), dtype=np.int64)
+    for i in on_plane:
+        key = tuple(np.round(verts[i], 6))
+        first = keys.get(key)
+        if first is None:
+            keys[key] = int(i)
+        else:
+            remap[i] = first
+
+    merged_count = int((remap != np.arange(len(verts))).sum())
+    if merged_count == 0:
+        return mesh_data
+
+    faces = remap[mesh_data.faces]
+    # A face with two corners on the same vertex collapses; drop it rather than
+    # emitting a degenerate face, which Blender would reject.
+    keep = np.array([len(set(row.tolist())) == row.size for row in faces])
+
+    # Compact: drop the vertices nothing references any more.
+    used = np.unique(faces[keep]) if keep.any() else np.array([], dtype=np.int64)
+    new_index = np.full(len(verts), -1, dtype=np.int64)
+    new_index[used] = np.arange(len(used), dtype=np.int64)
+
+    out = MeshData()
+    out.vertices = (verts[used] if used.size
+                    else np.zeros((0, 3), dtype=np.float64))
+    out.faces = (new_index[faces[keep]] if keep.any()
+                 else np.zeros((0, 3), dtype=np.int64))
+    if mesh_data.normals is not None and len(mesh_data.normals) == len(verts):
+        out.normals = mesh_data.normals[used] if used.size else None
+    logger.info(
+        f"接缝焊接：轴 {axis}，合并 {merged_count} 个顶点，"
+        f"丢弃 {int((~keep).sum())} 个退化面"
+    )
+    return out
+
+
 def _repair_unrepresentable_loop_normals(mesh) -> int:
     """Give loops whose stored normal came back zero their face normal instead.
 

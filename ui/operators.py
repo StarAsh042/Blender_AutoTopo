@@ -21,6 +21,7 @@ from ..utils.mesh_io import (
     blender_to_mesh_data,
     mesh_data_to_blender,
     mirror_mesh_data,
+    weld_mirror_seam,
 )
 from ..engines.base import CancelRequested, ErrorKind, get_engine
 from .i18n import t
@@ -392,13 +393,26 @@ def _handle_pipeline_done(result):
     # result is delivered here and the mirror is pure numpy.
     if (result.success and result.output_mesh is not None
             and _mirror_axis_pending != 'NONE'):
+        axis = _mirror_axis_pending
+        # The property lives on the scene, not on this module, so read it the
+        # same way the launch path did.
+        merge = True
+        for scene in bpy.data.scenes:
+            if hasattr(scene, 'auto_topo'):
+                merge = getattr(scene.auto_topo, "mirror_merge", True)
+                break
         try:
-            result.output_mesh = mirror_mesh_data(
-                result.output_mesh, _mirror_axis_pending)
+            result.output_mesh = mirror_mesh_data(result.output_mesh, axis)
             logger.info(
-                f"镜像输出：轴 {_mirror_axis_pending}，合并后顶点 "
+                f"镜像输出：轴 {axis}，合并后顶点 "
                 f"{result.output_mesh.n_verts}，面 {result.output_mesh.n_faces}"
             )
+            # The mirror leaves two coincident copies of every seam vertex.
+            # Welding them is what turns two touching shells into one surface,
+            # and it is optional because a user may want the halves separate
+            # (for a Mirror modifier, say).
+            if merge:
+                result.output_mesh = weld_mirror_seam(result.output_mesh, axis)
         except Exception as e:
             logger.error(f"镜像输出失败，改用半模结果: {e}")
         _mirror_axis_pending = 'NONE'
