@@ -294,7 +294,11 @@ jobs:
             "test/test_quadwild_adaptive.py",
             "test/test_dll_release.py",
             "test/test_cancel_and_errors.py",
-            "test/test_perf_vectorized.py"
+            "test/test_perf_vectorized.py",
+            "test/test_mesh_io_normals.py",
+            "test/test_mesh_io_zero_area.py",
+            "test/test_mesh_io_normal_repair.py",
+            "test/test_output_transform.py"
           )
           $failed = @()
           foreach ($t in $tests) {
