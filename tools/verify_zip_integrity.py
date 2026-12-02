@@ -15,7 +15,7 @@ runs.
 
 Usage::
 
-    python tools/verify_zip_integrity.py dist/Blender_AutoTopo-2.3.0.zip
+    python tools/verify_zip_integrity.py dist/Blender_AutoTopo-<ver>.zip
     python tools/verify_zip_integrity.py --self-test
 
 ``--self-test`` builds a throwaway zip in a temp directory, proves a clean
