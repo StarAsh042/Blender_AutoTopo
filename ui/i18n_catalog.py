@@ -1,4 +1,4 @@
-"""zh_CN translation catalog for AutoTopo.
+"""zh_HANS translation catalog for AutoTopology.
 
 Blender's translation API keys entries by the source string itself
 (msgid), so every key here must stay byte-identical to the literal used
@@ -12,7 +12,7 @@ Two contexts are registered for every entry:
   context, so a msgid that collides with a built-in UI word (e.g.
   ``"Engine"``) will show the built-in translation. Use distinct wording
   for strings that must be exact.
-* ``("AutoTopo", msgid)`` — used by :func:`ui.i18n.t` for runtime
+* ``("AutoTopology", msgid)`` — used by :func:`ui.i18n.t` for runtime
   strings (operator reports, status lines, result summaries). This
   context is private to the addon and is not shadowed by built-ins.
 
@@ -20,10 +20,10 @@ Only user-visible strings belong here. Log messages, internal exception
 keywords and code comments are intentionally not translated.
 """
 
-# msgid -> zh_CN text. Registered under both contexts below.
+# msgid -> zh_HANS text. Registered under every context below.
 _ENTRIES = {
     # ── Panel / runtime ──
-    "AutoTopo": "自动拓扑",
+    "AutoTopology": "自动拓扑",
     "Algorithm Engine": "算法引擎",
     "Unknown engine. Select it again.": "未知引擎，请重新选择",
     "Engine unavailable": "引擎暂不可用",
@@ -35,7 +35,6 @@ _ENTRIES = {
     "Parameters": "参数",
     "Advanced": "高级参数",
     "Progress {pct:.0f}%": "进度 {pct:.0f}%",
-    "Progress [{bar}] {pct:.0f}%": "进度 [{bar}] {pct:.0f}%",
     "Step: {step}": "步骤: {step}",
     "Cancel": "取消",
     "Engine": "算法引擎",
@@ -276,8 +275,8 @@ TRANSLATIONS = {
         # stay English even though '*'/runtime strings are translated
         # (issue #7).
         **{(context, msgid): text
-           for context in ("*", "AutoTopo", "Operator", "RNA")
+           for context in ("*", "AutoTopology", "Operator", "RNA")
            for msgid, text in _ENTRIES.items()},
     }
-    for locale in ("zh_HANS", "zh_CN")
+    for locale in ("zh_HANS",)
 }

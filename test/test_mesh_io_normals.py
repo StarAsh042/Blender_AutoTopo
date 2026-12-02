@@ -43,11 +43,8 @@ def _run():
     assert len(mesh.polygons) == 1
     assert mesh.has_custom_normals, "custom normals were not applied"
 
-    # 3.x keeps loop normals lazy: they read back as (0, 0, 0) until asked for.
-    # 4.1+ removed the call because loop normals are always evaluated.
-    if hasattr(mesh, "calc_normals_split"):
-        mesh.calc_normals_split()
-
+    # Loop normals are always evaluated on 4.1+; the lazy-read workaround
+    # for 3.x is gone with the 4.5 baseline.
     expected = tuple(round(float(c), 3) for c in tilted)
     for loop in mesh.loops:
         got = tuple(round(c, 3) for c in loop.normal)

@@ -1,7 +1,7 @@
 """Runtime i18n test (Blender background).
 
 Verifies:
-1. The zh_CN catalog follows Blender's language setting.
+1. The zh_HANS catalog follows Blender's language setting.
 2. The runtime helper ``t()`` translates and fills placeholders.
 3. Registration is idempotent (enable -> disable -> enable).
 4. Unregister restores the source string.
@@ -39,11 +39,11 @@ def _run():
 
     prefs = bpy.context.preferences.view
     original = prefs.language
-    # Blender 3.x calls Simplified Chinese "zh_CN"; 4.0+ calls it
-    # "zh_HANS" (BCP 47). ``enum_items`` is empty in background mode, so
-    # select from the locales Blender actually reports as available.
+    # Blender names Simplified Chinese "zh_HANS" (BCP 47). ``enum_items``
+    # is empty in background mode, so select from the locales Blender
+    # actually reports as available.
     available = set(bpy.app.translations.locales)
-    zh = next((code for code in ("zh_HANS", "zh_CN") if code in available), None)
+    zh = "zh_HANS" if "zh_HANS" in available else None
     assert zh is not None, "no Simplified Chinese locale in this Blender"
     try:
         register_translations(MODULE)

@@ -123,29 +123,17 @@ def blender_to_mesh_data(obj: bpy.types.Object) -> MeshData:
 def _read_loop_normals(mesh) -> np.ndarray:
     """Return the normals Blender will actually shade with, one per loop.
 
-    Prefers ``corner_normals``, which is the only read path that agrees with the
-    shaded result on every build. 3.6 ships both the legacy and the modern API,
-    and its legacy pair, ``calc_normals_split()`` plus
-    ``loops.foreach_get("normal")``, intermittently reports uninitialised memory
-    or stale zeros on a mesh that was just written. Reading through it made the
-    repair below see garbage and write that garbage back into the mesh, which is
-    the broken surface reported on 3.6. See issue #8.
+    Reads ``corner_normals``, the only read path that agrees with the shaded
+    result. The legacy pair, ``calc_normals_split()`` plus
+    ``loops.foreach_get("normal")``, intermittently reported uninitialised
+    memory or stale zeros on a mesh that had just been written, so the repair
+    below wrote that garbage back into the mesh (issue #8). Blender 4.1 removed
+    that legacy path, so on 4.5 ``corner_normals`` is the only source.
 
     Call this only once the object is linked and the view layer updated: before
     that even ``corner_normals`` is empty.
     """
-    corners = getattr(mesh, "corner_normals", None)
-    if corners is not None and len(corners) == len(mesh.loops):
-        return np.array([tuple(c.vector) for c in corners], dtype=np.float64)
-
-    if hasattr(mesh, "calc_normals_split"):
-        # 2.9-3.4: no corner normal cache, but the split cache must exist first.
-        mesh.calc_normals_split()
-        return np.array([tuple(loop.normal) for loop in mesh.loops], dtype=np.float64)
-
-    out = np.zeros((len(mesh.loops), 3), dtype=np.float64)
-    mesh.loops.foreach_get("normal", out.ravel())
-    return out
+    return np.array([tuple(c.vector) for c in mesh.corner_normals], dtype=np.float64)
 
 
 def _repair_unrepresentable_loop_normals(mesh) -> int:
@@ -303,11 +291,8 @@ def mesh_data_to_blender(
 
     # Set vertex normals if available
     if mesh_data.normals is not None and len(mesh_data.normals) == n_verts:
-        # Blender 4.1 removed Mesh.use_auto_smooth. From 4.1+ custom split
-        # normals are always in effect, so only set the legacy flag when it
-        # still exists (Blender 3.x compatibility). See issue #8.
-        if hasattr(mesh, "use_auto_smooth"):
-            mesh.use_auto_smooth = True
+        # Blender 4.1 removed Mesh.use_auto_smooth and made custom split
+        # normals always take effect, so there is no flag left to set.
         normals_list = [tuple(n.tolist()) for n in mesh_data.normals]
         mesh.normals_split_custom_set_from_vertices(normals_list)
 
