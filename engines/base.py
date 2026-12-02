@@ -21,15 +21,21 @@ Design rules:
 
 from __future__ import annotations
 
+import abc
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
+from .errors import CancelRequested, ErrorKind  # noqa: F401
 from .evaluation import RetopoResult
 
 # Sentinel returned when a settings dict has no entry for a key.
 _MISSING = object()
+
+# CancelRequested and ErrorKind are re-exported from engines/errors.py,
+# which has no Blender imports: every engine imports this module anyway,
+# and the pure-Python tests need the contract without pulling in bmesh.
 
 
 @dataclass
@@ -76,7 +82,7 @@ class SettingSpec:
         return f"{self.label} ({self.unit})" if self.unit else self.label
 
 
-class RemeshEngine:
+class RemeshEngine(abc.ABC):
     """Base class for a remeshing backend.
 
     Subclasses must set :attr:`id`, :attr:`label`, :attr:`description`
@@ -99,9 +105,9 @@ class RemeshEngine:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @abc.abstractmethod
     def is_available() -> bool:
         """True when this backend can run in the current environment."""
-        raise NotImplementedError
 
     @staticmethod
     def unavailable_hint() -> str:
@@ -113,6 +119,7 @@ class RemeshEngine:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @abc.abstractmethod
     def run(
         input_mesh: Any,
         target_face_count: int,
@@ -132,10 +139,13 @@ class RemeshEngine:
             cancel_check: Returns True when the user cancelled.
 
         Returns:
-            A :class:`RetopoResult`. Implementations must never raise:
-            failures go into ``result.error_message``.
+            A :class:`RetopoResult`. Implementations must not raise for
+            an expected failure: put it in ``result.error_kind`` (and a
+            human-readable ``result.error_message``) and return the
+            result. ``CancelRequested`` is the one exception an engine
+            may raise; the operator layer turns it into a cancelled
+            state rather than an error.
         """
-        raise NotImplementedError
 
     # ------------------------------------------------------------------
     # helpers

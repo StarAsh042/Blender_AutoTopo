@@ -1,6 +1,6 @@
 """Optional C++ acceleration layer for Blender AutoTopo.
 
-Loads ``bin/autotopo_native.dll`` (built from ``native/autotopo_native.cpp``)
+Loads ``bin/autotopo_native.dll`` (built from ``native/autotopo_native/src/lib.rs``)
 through ctypes and exposes thin, numpy-friendly wrappers for the two
 hot paths that are otherwise pure-Python:
 
@@ -14,7 +14,8 @@ break the addon):
   missing symbol, ABI mismatch, wrong platform) leaves the module in
   "unavailable" state and the wrappers return ``None``. Callers then
   fall back to the numpy implementation. No exception ever escapes this
-  module's public API.
+  module's public API. The failure reason is recorded in ``last_error()``
+  and one warning is logged, so a broken DLL is visible in the console.
 * **Lazy, once.** The DLL is opened on first use and cached; a failed
   attempt is remembered so we do not retry on every call.
 * **ABI check.** ``autotopo_native_abi()`` must return the version this
@@ -37,17 +38,16 @@ import numpy as np
 from . import integrity
 from .logger import logger
 
-# ABI revision implemented by native/autotopo_native.cpp. Bump both
+# ABI revision implemented by native/autotopo_native/src/lib.rs. Bump both
 # together whenever the C signatures change.
 _EXPECTED_ABI = 1
-
-_LIB_BASENAME = 'autotopo_native'
 
 # Module-level cache. ``_tried`` distinguishes "not yet attempted" from
 # "attempted and unavailable".
 _loaded = None          # type: Optional[ctypes.CDLL]
 _tried = False
 _impl_name = 'numpy'
+_last_error = None      # type: Optional[str]
 
 
 def _bin_dir() -> str:
@@ -99,9 +99,22 @@ def _configure(lib: ctypes.CDLL) -> None:
         raise RuntimeError('autotopo_native ABI mismatch')
 
 
+def _record_load_error(name: str, exc: Exception) -> None:
+    """Remember and log one load failure. Does not change control flow."""
+    global _last_error
+    reason = f"{name}: {type(exc).__name__}: {exc}"
+    _last_error = reason
+    logger.warning("原生库加载失败 %s: %s: %s", name, type(exc).__name__, exc)
+
+
+def last_error() -> str:
+    """Reason for the most recent failed load, or '' when none."""
+    return _last_error or ''
+
+
 def _load():
     """Load (once) and return the DLL, or None when unavailable."""
-    global _loaded, _tried, _impl_name
+    global _loaded, _tried, _impl_name, _last_error
     if _tried:
         return _loaded
     _tried = True
@@ -117,13 +130,16 @@ def _load():
             continue
         try:
             lib = ctypes.CDLL(path)
-        except Exception:
+        except Exception as exc:
+            _record_load_error(name, exc)
             continue
         try:
             _configure(lib)
-        except Exception:
+        except Exception as exc:
+            _record_load_error(name, exc)
             continue
         _loaded = lib
+        _last_error = None
         _impl_name = 'cpp'
         break
     return _loaded
@@ -160,11 +176,12 @@ def release() -> None:
     fails with PermissionError. Must not be called while a remesh that
     uses the DLL is running. Safe to call repeatedly.
     """
-    global _loaded, _tried, _impl_name
+    global _loaded, _tried, _impl_name, _last_error
     lib = _loaded
     _loaded = None
     _tried = False
     _impl_name = 'numpy'
+    _last_error = None
 
     import platform
     if platform.system() != 'Windows' or lib is None:

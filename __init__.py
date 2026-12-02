@@ -10,7 +10,7 @@ Core Design Principle: Silhouette fidelity > quad purity.
 bl_info = {
     "name": "AutoTopo",
     "author": "AutoTopo Team",
-    "version": (2, 3, 0),
+    "version": (2, 3, 1),
     "blender": (3, 4, 0),
     "location": "View3D > Sidebar > AutoTopo",
     "description": "Automatic retopology with silhouette preservation",
@@ -133,37 +133,43 @@ def unregister():
         AUTOTOPO_OT_Retopologize,
         AUTOTOPO_OT_Cancel,
         AUTOTOPO_OT_SetFaceCount,
+        _stop_poll_timer,
     )
     from .ui.preferences import AUTOTOPO_Preferences
 
-    bpy.utils.unregister_class(AUTOTOPO_PT_MainPanel)
+    # Stop the polling timer before class unregistration so its callback
+    # cannot fire against classes that are being torn down.
+    _stop_poll_timer()
 
-    if _reset_runtime_state in bpy.app.handlers.load_post:
-        bpy.app.handlers.load_post.remove(_reset_runtime_state)
-
-    bpy.utils.unregister_class(AUTOTOPO_OT_SetFaceCount)
-    bpy.utils.unregister_class(AUTOTOPO_OT_Cancel)
-    bpy.utils.unregister_class(AUTOTOPO_OT_Retopologize)
-
-    del bpy.types.Scene.auto_topo
-    bpy.utils.unregister_class(AutoTopoProperties)
-    bpy.utils.unregister_class(AUTOTOPO_Preferences)
-
-    # Release the native libraries (Windows file lock) so Blender's
-    # "Remove" addon operator can delete the plugin folder within the
-    # same session. Two independent handles: the QuadWild DLLs and the
-    # optional C++ acceleration DLL.
+    # Release the native libraries in ``finally`` so a failure in any
+    # unregister step cannot leave the DLLs loaded (Windows file lock).
+    # The two handles are independent: QuadWild DLLs and the optional
+    # C++ acceleration DLL.
     try:
-        from .engines.quadwild_engine import release_native_libs
-        release_native_libs()
-    except Exception:
-        pass
+        bpy.utils.unregister_class(AUTOTOPO_PT_MainPanel)
 
-    try:
-        from .utils import native as _native
-        _native.release()
-    except Exception:
-        pass
+        if _reset_runtime_state in bpy.app.handlers.load_post:
+            bpy.app.handlers.load_post.remove(_reset_runtime_state)
+
+        bpy.utils.unregister_class(AUTOTOPO_OT_SetFaceCount)
+        bpy.utils.unregister_class(AUTOTOPO_OT_Cancel)
+        bpy.utils.unregister_class(AUTOTOPO_OT_Retopologize)
+
+        del bpy.types.Scene.auto_topo
+        bpy.utils.unregister_class(AutoTopoProperties)
+        bpy.utils.unregister_class(AUTOTOPO_Preferences)
+    finally:
+        try:
+            from .engines.quadwild_engine import release_native_libs
+            release_native_libs()
+        except Exception:
+            pass
+
+        try:
+            from .utils import native as _native
+            _native.release()
+        except Exception:
+            pass
 
     from .utils.logger import logger
     logger.info("AutoTopo plugin unregistered")

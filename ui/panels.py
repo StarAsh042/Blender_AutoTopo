@@ -15,11 +15,18 @@ import bpy
 from bpy.types import Panel
 
 from ..engines.base import get_engine
+from ..utils.native import last_error as native_last_error
 from .i18n import t
 
 
 # Blender < 4.0 has no layout.progress(); fallback text bar width.
 _PROGRESS_BAR_WIDTH = 20
+
+
+def _native_unavailable_hint(engine_cls) -> str:
+    """Show the native load error first, then the engine's own hint."""
+    reason = native_last_error()
+    return reason if reason else t(engine_cls.unavailable_hint())
 
 
 def _draw_progress(layout, props):
@@ -75,7 +82,7 @@ class AUTOTOPO_PT_MainPanel(Panel):
         if not engine_cls.is_available():
             box = layout.box()
             box.label(text=t("Engine unavailable"), icon='ERROR')
-            box.label(text=t(engine_cls.unavailable_hint()))
+            box.label(text=_native_unavailable_hint(engine_cls))
 
         # === Shared face-count control ===
         box = layout.box()

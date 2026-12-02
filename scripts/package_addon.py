@@ -1,25 +1,59 @@
 """Package Blender_AutoTopo into a Blender-installable zip.
 
-Produces dist/Blender_AutoTopo-2.3.0.zip with every addon file under a
+Produces dist/Blender_AutoTopo-<version>.zip with every addon file under a
 top-level ``Blender_AutoTopo/`` directory, excluding dev/CI artifacts:
-``.workbuddy-ai``, ``deliverables``, ``dist``, ``.pytest_cache``,
-``.github`` (CI config), any ``__pycache__`` tree, any ``target``
-tree (Rust build output), and stray ``.zip`` bundles inside ``bin/``.
+agent and plan-mode scratch directories, ``deliverables``, ``dist``,
+``.pytest_cache``, ``.github`` (CI config), any ``__pycache__`` tree,
+any ``target`` tree (Rust build output), and stray ``.zip`` bundles
+inside ``bin/``.
+
+Development scratch is excluded by *name at any depth*, not by path.
+A checkout can hold a ``.agents/worktrees/<branch>/`` snapshot of the
+whole project plus editor scratch files at the root, and walking into
+either ships a duplicate addon and megabytes of unrelated files.
 """
 
+import ast
 import os
+import re
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIST = os.path.join(ROOT, "dist")
-OUT = os.path.join(DIST, "Blender_AutoTopo-2.3.0.zip")
-
 PREFIX = "Blender_AutoTopo"
+
+
+def addon_version() -> str:
+    """Read bl_info version from the addon without importing bpy."""
+    init_path = os.path.join(ROOT, "__init__.py")
+    with open(init_path, "r", encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), filename=init_path)
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "bl_info" for t in node.targets
+        ) and isinstance(node.value, ast.Dict):
+            for key, value in zip(node.value.keys, node.value.values):
+                if isinstance(key, ast.Constant) and key.value == "version":
+                    parts = [p.value for p in value.elts]
+                    return ".".join(str(p) for p in parts)
+    raise RuntimeError(f"bl_info['version'] not found in {init_path}")
+
+
+VERSION = addon_version()
+# AUTOTOPO_DIST lets a test build into a temporary directory instead of
+# overwriting the real dist/ the release flow depends on.
+DIST = os.environ.get("AUTOTOPO_DIST") or os.path.join(ROOT, "dist")
+OUT = os.path.join(DIST, f"Blender_AutoTopo-{VERSION}.zip")
 
 EXCLUDE_DIRS = {
     ".workbuddy-ai",
     ".dsh-ops",
     ".workbuddy",
+    # Agent and plan-mode scratch. A worktree under .agents/worktrees/
+    # is a full copy of the project; shipping it doubles the archive.
+    ".agents",
+    ".plan-mode",
+    ".claude",
+    ".cursor",
     "fbx",
     "tmp",
     "deliverables",
@@ -35,7 +69,20 @@ EXCLUDE_DIRS = {
 EXCLUDE_TOP_FILES = {
     ".gitignore",
     "package_addon.py",
+    ".python-version",
+    "pytest.ini",
+    "requirements-dev.txt",
 }
+
+# Scratch files editors and one-off scripts leave at the repo root.
+# Matched by pattern so a stray helper cannot ship just because nobody
+# remembered to add it here.
+# A leading single underscore marks scratch; a leading double underscore
+# marks Python protocol files (__init__.py) that must ship.
+EXCLUDE_TOP_PATTERNS = (
+    re.compile(r"^_(?!_)[^/]*\.(py|txt|md)$"),   # _body.py, _newbody.txt
+    re.compile(r"^body.*\.(txt|md)$"),
+)
 
 # Invariant: under fail-closed integrity, a shipped addon without its
 # manifest (or without the native binaries the manifest covers) cannot run
@@ -63,8 +110,11 @@ def should_skip(dirpath, names):
             # stray zip bundles that shouldn't ship (e.g. bin/*.zip)
             if n.lower().endswith(".zip"):
                 skip.add(n)
-            if dirpath == ROOT and n in EXCLUDE_TOP_FILES:
-                skip.add(n)
+            if dirpath == ROOT:
+                if n in EXCLUDE_TOP_FILES:
+                    skip.add(n)
+                elif any(p.match(n) for p in EXCLUDE_TOP_PATTERNS):
+                    skip.add(n)
     return skip
 
 

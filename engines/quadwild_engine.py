@@ -50,10 +50,26 @@ from ..utils.math_utils import (
 from .evaluation import RetopoResult, compute_silhouette_error
 from .adaptive_subdivision import adaptive_subdivide
 from .obj_io import write_obj, read_obj
-from .base import RemeshEngine, SettingSpec, register_engine
+from .base import (CancelRequested, ErrorKind, RemeshEngine, SettingSpec,
+                     register_engine)
 
 
 # ── ctypes structure definitions (match QuadWild native headers) ──
+
+class EngineFailure(RuntimeError):
+    """A stage failed with a known ErrorKind.
+
+    ``run_quadwild`` maps expected failures onto ``RetopoResult`` in one
+    place. Raising this instead of a bare ``RuntimeError`` keeps the
+    classification (timeout, missing output, native return code, ...)
+    attached to the failure instead of degrading to ``ErrorKind.UNKNOWN``
+    in the generic ``except``.
+    """
+
+    def __init__(self, message: str, kind=None):
+        super().__init__(message)
+        self.kind = kind
+
 
 class Parameters(Structure):
     _fields_ = [
@@ -671,7 +687,7 @@ def run_quadwild(
             )
 
         if cancelled():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
 
         result.input_vert_count = input_mesh.n_verts
         result.input_face_count = input_mesh.n_faces
@@ -680,9 +696,14 @@ def run_quadwild(
         # a scanned asset routinely arrives with hundreds of separate islands.
         # The DLL cannot be interrupted once running, so reject up front.
         if input_mesh.edge_keys is not None and len(input_mesh.edge_keys):
-            n_shells = count_surface_shells(
+            n_shells, shells_converged = count_surface_shells(
                 input_mesh.n_verts, input_mesh.edge_keys,
             )
+            if not shells_converged:
+                logger.warning(
+                    "QuadWild: 外壳计数未在迭代上限内收敛，"
+                    f"当前 {n_shells} 个只是下界，实际可能更少"
+                )
             estimate = _estimate_runtime_seconds(n_shells)
             logger.info(
                 f"QuadWild: {n_shells} disconnected shells, "
@@ -709,7 +730,7 @@ def run_quadwild(
         qw = QuadwildLib(mesh_path)
 
         if cancelled():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
 
         # Sharp feature file (must exist before remeshAndField when
         # hasFeature is enabled)
@@ -738,18 +759,29 @@ def run_quadwild(
         qw.remesh_and_field(enable_sharp=keep_sharp, sharp_angle=sharp_angle)
         logger.info(f"Stage timing: remesh+field {time.time() - t0:.2f}s")
         if cancelled():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
         _check_budget(time_start, "Remeshing and computing the direction field")
 
         # Stage 2: field tracing
         report("Tracing streamlines...", 40.0 if adaptive_density else 45.0)
         t0 = time.time()
-        qw.trace()
+        traced_ok = qw.trace()
         logger.info(f"Stage timing: trace {time.time() - t0:.2f}s")
+        # trace2 returns a bool; False means the native tracer gave up.
+        # Trusting only the output file would report the failure one stage
+        # later, as a missing file rather than a failed trace.
+        if not traced_ok:
+            raise EngineFailure(
+                "QuadWild 流线追踪失败（trace2 返回 false）",
+                ErrorKind.NO_OUTPUT,
+            )
         if not os.path.isfile(qw.traced_path):
-            raise RuntimeError("QuadWild 流线追踪未生成输出")
+            raise EngineFailure(
+                "QuadWild 流线追踪未生成输出",
+                ErrorKind.NO_OUTPUT,
+            )
         if cancelled():
-            raise InterruptedError("用户取消")
+            raise CancelRequested()
         _check_budget(time_start, "Tracing streamlines")
 
         # Stage 3: quadrangulation with adaptive scale factor
@@ -766,12 +798,38 @@ def run_quadwild(
                 "Quadrangulation...",
                 quad_base_pct + attempt * 5.0,
             )
+            # Clear this attempt's candidate outputs first. quadPatches
+            # writes into fixed filenames, so a file left by the previous
+            # attempt would otherwise be read back as if this attempt had
+            # produced it.
+            for stale in (qw.output_smoothed_path, qw.output_path):
+                try:
+                    os.remove(stale)
+                except OSError:
+                    pass
+
             t0 = time.time()
-            qw.quadrangulate(scale_fact, qr_overrides)
-            if not os.path.isfile(output_path):
-                output_path = qw.output_path
-            if not os.path.isfile(output_path):
-                raise RuntimeError("QuadWild 四边面化未生成输出")
+            quad_code = qw.quadrangulate(scale_fact, qr_overrides)
+            # quadPatches returns an int status; 0 is success. Ignoring it
+            # meant a failed solve was noticed only if the output file
+            # happened to be missing, so a stale file left by an earlier
+            # attempt could stand in for a failed one.
+            if quad_code != 0:
+                raise EngineFailure(
+                    f"QuadWild 四边面化失败（quadPatches 返回 {quad_code}）",
+                    ErrorKind.NO_OUTPUT,
+                )
+            # Resolve this attempt's own output file; never reuse a path
+            # left over from a previous iteration.
+            attempt_path = qw.output_smoothed_path
+            if not os.path.isfile(attempt_path):
+                attempt_path = qw.output_path
+            if not os.path.isfile(attempt_path):
+                raise EngineFailure(
+                    "QuadWild 四边面化未生成输出",
+                    ErrorKind.NO_OUTPUT,
+                )
+            output_path = attempt_path
 
             _, out_faces = read_obj(output_path)
             n_faces_out = len(out_faces)
@@ -787,7 +845,7 @@ def run_quadwild(
             if deviation <= tol or attempt == 2:
                 break
             if cancelled():
-                raise InterruptedError("用户取消")
+                raise CancelRequested()
 
             # Face count scales ~ 1/scaleFact^2
             scale_fact *= math.sqrt(n_faces_out / max(qw_target, 1))
@@ -802,7 +860,7 @@ def run_quadwild(
             if len(base_quads) < 4:
                 raise RuntimeError("QuadWild 基底网格四边面过少，无法细分")
             if cancelled():
-                raise InterruptedError("用户取消")
+                raise CancelRequested()
 
             def subd_progress(pct: float):
                 report("Adaptive detail subdivision...", 70.0 + pct * 0.22)
@@ -867,12 +925,16 @@ def run_quadwild(
             f"({result.output_quad_count} quads, {result.output_tri_count} tris)"
         )
 
-    except InterruptedError:
+    except (CancelRequested, InterruptedError):
         result.success = False
+        result.error_kind = ErrorKind.CANCELLED
         result.error_message = "用户取消"
     except Exception as e:
         import traceback
         result.success = False
+        # EngineFailure carries the classification of the stage that
+        # failed; anything else is genuinely unclassified.
+        result.error_kind = getattr(e, "kind", None) or ErrorKind.UNKNOWN
         result.error_message = str(e)
         logger.error(f"QuadWild engine failed:\n{traceback.format_exc()}")
     finally:
