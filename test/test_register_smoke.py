@@ -63,7 +63,16 @@ def _run():
     assert not hasattr(bpy.types, 'AUTOTOPO_OT_DetectSpirals')
     print("analysis/legacy UI classes removed")
 
-    # 4. stale runtime info saved inside a .blend must be cleared on
+    # 4. Runtime properties carry SKIP_SAVE. The saved state is then
+    # cleaned by the register-time reset (steps 5-7 verify that path).
+    rna = type(props).bl_rna.properties
+    for key in ("is_processing", "status_message", "progress",
+                "step_name", "last_result_info"):
+        assert rna[key].is_skip_save, f"{key} missing SKIP_SAVE"
+    assert props.is_processing is False
+    print("SKIP_SAVE state verified: all 5 runtime props flagged")
+
+    # 5. stale runtime info saved inside a .blend must be cleared on
     # registration (deferred timer). Simulate a restart: save with stale
     # state, reload, re-register, wait for the reset timer.
     props.last_result_info = "输出: 1934 顶点 / 1932 面"

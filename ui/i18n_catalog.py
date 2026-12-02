@@ -134,22 +134,10 @@ _ENTRIES = {
 
     # ── Shared properties ──
     "Retopology algorithm engine": "拓扑重建算法引擎",
-    "AutoRemesher (fast quad)": "AutoRemesher 快速四边面",
-    "AutoRemesher (MIT): isotropic remeshing + parameterization + quad "
-    "extraction; very high quad ratio and fast":
-        "AutoRemesher (MIT)：各向同性重网格 + 参数化 + 四边面提取，"
-        "四边面比例极高、速度快",
-    "QuadriFlow (field-aligned)": "QuadriFlow 场对齐",
-    "QuadriFlow (MIT, SIGGRAPH 2020): direction-field alignment + global "
-    "parameterization; even layout, scales to high face counts":
-        "QuadriFlow (MIT, SIGGRAPH 2020)：方向场对齐 + 全局参数化，"
-        "布线均匀、可扩展到高面数",
-    "QuadWild (high quality)": "QuadWild 高质量",
-    "QuadWild (SIGGRAPH Asia 2019): cross-field quantization + ILP final "
-    "quadrangulation; clean interior quads, a few transition triangles at "
-    "singularities":
-        "QuadWild (SIGGRAPH Asia 2019)：交叉场量化 + ILP 最终四边面化，"
-        "内部四边面干净、奇点处带少量过渡三角面",
+    # The engine dropdown labels/descriptions are no longer listed here:
+    # the items now come from the engine registry and already carry the
+    # Chinese labels, so the English source strings they used to be
+    # translated from are gone.
     "Target Face Count": "目标面数",
     "Target number of faces in the output mesh": "输出网格的目标面数",
     "Sharp Edge Angle": "锐边角度",

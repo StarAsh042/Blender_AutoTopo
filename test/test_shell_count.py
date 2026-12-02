@@ -15,7 +15,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _pkgload  # noqa: E402
 
 _math_utils = _pkgload.load_module("utils/math_utils.py")
-count_surface_shells = _math_utils.count_surface_shells
+
+
+def count_surface_shells(*args, **kwargs):
+    return _math_utils.count_surface_shells(*args, **kwargs)[0]
 
 
 def _grid_edges(rows, cols):
@@ -77,3 +80,12 @@ def test_vertex_sharing_merges_components():
     right = np.vectorize(mapping.get)(right)
     edges = np.concatenate([left, right])
     assert count_surface_shells(17, edges) == 1
+
+
+def test_unconverged_reports_false():
+    """A long chain with a tiny budget cannot converge; flag must be False."""
+    n = 200
+    edges = np.asarray([(i, i + 1) for i in range(n - 1)], dtype=np.int64)
+    count, converged = _math_utils.count_surface_shells(n, edges, max_iters=1)
+    assert converged is False
+    assert count > 1  # lower bound, not the final single shell

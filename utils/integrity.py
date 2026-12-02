@@ -169,6 +169,17 @@ def _is_link_like(path: str) -> bool:
     return bool(attrs & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
 
 
+def is_link_like(path: str) -> bool:
+    """Public name for :func:`_is_link_like`.
+
+    The manifest generator (``scripts/gen_integrity.py``) has to make the
+    same "is this a link / reparse point" decision the verifier makes, so the
+    predicate is part of the module's surface rather than a private helper
+    only the verifier happens to use.
+    """
+    return _is_link_like(path)
+
+
 def verify_tree(root_dir: str) -> Tuple[bool, Optional[str]]:
     """Verify every loadable binary (``*.dll`` / ``*.exe``) under ``root_dir``.
 

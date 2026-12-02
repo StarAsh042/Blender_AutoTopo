@@ -23,103 +23,34 @@ import shutil
 import subprocess
 import tempfile
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
-from ..utils import integrity
 from ..utils.logger import logger
 from ..utils.mesh_io import MeshData, obj_to_mesh_data
-from .base import RemeshEngine, SettingSpec, register_engine
+from . import cli_runner
+from .base import (CancelRequested, ErrorKind, RemeshEngine, SettingSpec,
+                     register_engine)
 from .evaluation import RetopoResult, compute_silhouette_error
 from .obj_io import write_obj
 
-_ENGINE_BIN_SUBDIR = "autoremesher"
-_EXE_NAMES = ("autoremesher.exe", "autoremesher")
-
-# Subprocess hard timeout. AutoRemesher is fast (<2s for typical budgets),
-# so this mainly guards against a wedged child process.
-_TIMEOUT_SECONDS = 900
+_CLI = cli_runner.CliEngineSpec(
+    bin_subdir="autoremesher",
+    exe_names=("autoremesher.exe", "autoremesher"),
+    label="AutoRemesher",
+    # AutoRemesher is fast (<2s for typical budgets); the timeout mainly
+    # guards against a wedged child process.
+    timeout_seconds=900,
+)
 
 
 def _bundled_dir() -> str:
     """Directory of the executable bundled with the addon."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(os.path.dirname(here), "bin", _ENGINE_BIN_SUBDIR)
-
-
-def _bundled_rel_key(name: str) -> str:
-    return f"bin/{_ENGINE_BIN_SUBDIR}/{name}"
-
-
-def _is_inside(path: str, directory: str) -> bool:
-    try:
-        p = os.path.normcase(os.path.abspath(path))
-        d = os.path.normcase(os.path.abspath(directory))
-        return os.path.commonpath([p, d]) == d
-    except Exception:
-        return False
-
-
-def _resolve_checked(
-    explicit: Optional[str],
-) -> Tuple[Optional[str], Optional[str]]:
-    """Resolve the executable, enforcing the integrity trust model.
-
-    Returns ``(path, error)``. ``path`` is ``None`` when no trusted
-    executable could be resolved; ``error`` then holds a Chinese message
-    (``None`` for the plain "not found" case).
-
-    Trust rules (see :mod:`utils.integrity`):
-
-    * An explicit path (from the addon preferences) is honored **only**
-      when, after resolution, it lies **inside** the engine's own bundled
-      directory ``bin/autoremesher/`` and the whole directory passes
-      integrity verification. Any path outside it is ignored — an
-      external copy could load its DLL dependencies from system ``PATH``,
-      so it is never trusted. This removes both the "tamper the
-      preference file -> arbitrary code execution" and the "external
-      directory -> DLL hijack" vectors.
-    * Otherwise the bundled ``bin/autoremesher/`` binary is used.
-    * The system ``PATH`` is never searched.
-
-    ``explicit`` exists because engines run on a background worker thread,
-    where touching ``bpy.context`` is unsafe — the operator reads the
-    preference on the main thread and passes it in.
-    """
-    bin_dir = _bundled_dir()
-
-    if explicit:
-        candidate = os.path.abspath(explicit.strip())
-        if os.path.isfile(candidate) and _is_inside(candidate, bin_dir):
-            if not integrity.verify_file(candidate):
-                return None, (
-                    "内置二进制完整性校验失败，已拒绝加载："
-                    f"{os.path.basename(candidate)}")
-            ok, failed = integrity.verify_tree(bin_dir)
-            if not ok:
-                return None, (
-                    "内置二进制完整性校验失败，已拒绝加载："
-                    f"{os.path.basename(failed)}")
-            return candidate, None
-        logger.warning(
-            "AutoRemesher: 忽略内置目录之外的偏好路径：%s", candidate)
-
-    for name in _EXE_NAMES:
-        candidate = os.path.join(bin_dir, name)
-        if os.path.isfile(candidate):
-            if not integrity.verify(candidate, _bundled_rel_key(name)):
-                return None, f"内置二进制完整性校验失败，已拒绝加载：{name}"
-            ok, failed = integrity.verify_tree(bin_dir)
-            if not ok:
-                return None, (
-                    "内置二进制完整性校验失败，已拒绝加载："
-                    f"{os.path.basename(failed)}")
-            return candidate, None
-    return None, None
+    return cli_runner.bundled_dir(_CLI)
 
 
 def resolve_exe(explicit: Optional[str] = None) -> Optional[str]:
-    """Resolve the executable (see :func:`_resolve_checked`)."""
-    return _resolve_checked(explicit)[0]
+    """Resolve the executable (see cli_runner.resolve_checked)."""
+    return cli_runner.resolve_exe(_CLI, explicit)
 
 
 def _parse_report(path: str) -> Dict[str, Any]:
@@ -233,7 +164,7 @@ class AutoRemesherEngine(RemeshEngine):
         bin_dir = _bundled_dir()
         return any(
             os.path.isfile(os.path.join(bin_dir, name))
-            for name in _EXE_NAMES
+            for name in _CLI.exe_names
         )
 
     @staticmethod
@@ -265,10 +196,12 @@ class AutoRemesherEngine(RemeshEngine):
 
         workdir: Optional[str] = None
         try:
-            exe, resolve_err = _resolve_checked(
+            exe, resolve_err = cli_runner.resolve_checked(
+                _CLI,
                 (settings or {}).get("exe_path")  # set by the operator
             )
             if exe is None:
+                result.error_kind = ErrorKind.EXECUTABLE_MISSING
                 result.error_message = (
                     resolve_err or AutoRemesherEngine.unavailable_hint()
                 )
@@ -285,7 +218,7 @@ class AutoRemesherEngine(RemeshEngine):
             write_obj(in_path, input_mesh.vertices, input_mesh.faces)
 
             if cancelled():
-                raise InterruptedError("用户取消")
+                raise CancelRequested()
 
             report("Running AutoRemesher...", 40.0)
             cmd: List[str] = [
@@ -317,38 +250,28 @@ class AutoRemesherEngine(RemeshEngine):
                 report_path = os.path.join(workdir, "report.txt")
                 cmd += ["--report", report_path]
 
-            logger.info("AutoRemesher: %s", " ".join(cmd))
-            t0 = time.time()
-            proc = subprocess.run(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                timeout=_TIMEOUT_SECONDS,
-                check=False,
-                cwd=workdir,
-            )
-            logger.info("AutoRemesher finished in %.2fs (rc=%d)",
-                        time.time() - t0, proc.returncode)
+            run = cli_runner.run_command(_CLI, cmd, workdir)
 
-            if proc.returncode != 0:
-                tail = (proc.stdout or b"").decode("utf-8", "replace")[-800:]
-                result.error_message = (
-                    f"AutoRemesher 执行失败（退出码 {proc.returncode}）"
-                )
-                logger.error("%s\n%s", result.error_message, tail)
+            if run.returncode != 0:
+                result.error_kind = ErrorKind.ENGINE_EXIT_CODE
+                result.error_message = cli_runner.exit_code_message(
+                    _CLI, run.returncode)
+                logger.error("%s\n%s", result.error_message, run.tail())
                 return result
 
             if not os.path.isfile(out_path):
+                result.error_kind = ErrorKind.NO_OUTPUT
                 result.error_message = "AutoRemesher 未生成输出文件"
                 logger.error(result.error_message)
                 return result
 
             if cancelled():
-                raise InterruptedError("用户取消")
+                raise CancelRequested()
 
             report("Reading result...", 80.0)
             output_mesh = obj_to_mesh_data(out_path)
             if not output_mesh.validate():
+                result.error_kind = ErrorKind.NO_OUTPUT
                 result.error_message = "AutoRemesher 输出网格无效"
                 logger.error(result.error_message)
                 return result
@@ -386,19 +309,24 @@ class AutoRemesherEngine(RemeshEngine):
                 result.output_tri_count,
             )
 
+        except CancelRequested:
+            result.success = False
+            result.error_kind = ErrorKind.CANCELLED
+            result.error_message = "用户取消"
         except InterruptedError as e:
             result.success = False
+            result.error_kind = ErrorKind.CANCELLED
             result.error_message = str(e)
         except subprocess.TimeoutExpired:
             result.success = False
-            result.error_message = (
-                f"AutoRemesher 超时（>{_TIMEOUT_SECONDS}s）"
-            )
+            result.error_kind = ErrorKind.TIMEOUT
+            result.error_message = cli_runner.timeout_message(_CLI)
             logger.error(result.error_message)
         except Exception as e:
             import traceback
 
             result.success = False
+            result.error_kind = ErrorKind.UNKNOWN
             result.error_message = f"{type(e).__name__}: {e}"
             logger.error("AutoRemesher engine failed:\n%s",
                          traceback.format_exc())
