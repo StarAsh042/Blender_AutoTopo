@@ -32,6 +32,13 @@ _poll_timer_handle = None
 # 使进度条持续前进、用户能看出仍在工作而非卡死。
 _progress_last_raw = -1.0
 _progress_repeat = 0
+
+# The object being retopologized is locked for the duration of the run: it is
+# the source geometry, so editing it mid-run leaves the extracted snapshot and
+# the visible mesh out of step and the topology comes out wrong. The lock is
+# one idempotent pair so every exit path (done, error, cancel, unregister)
+# converges to "unlocked" no matter how many of them fire.
+_source_lock = {"obj": None, "was_selectable": True, "was_hidden": False}
 _RETRY_NUDGE = 4.0        # 每次重复上报推进的百分比
 _RETRY_MAX_NUDGE = 12.0   # 单个阶段内最多推进的百分比
 _RETRY_STAGE_HINT = "Quadrangulation"  # 需要标注重试次数的阶段名
@@ -260,6 +267,43 @@ def _stop_poll_timer():
             pass
 
 
+def _set_source_locked(obj, locked: bool) -> None:
+    """Lock or unlock the source object; safe to call repeatedly.
+
+    Locking hides it from selection so the user cannot enter edit mode on the
+    geometry the pipeline is reading. The prior flags are remembered once, on
+    the transition into the locked state, so a second lock never overwrites
+    them with the already-locked values.
+    """
+    state = _source_lock
+    if locked:
+        if state["obj"] is not None or obj is None:
+            return
+        state["obj"] = obj
+        state["was_selectable"] = obj.hide_select
+        state["was_hidden"] = obj.hide_get()
+        obj.hide_select = True
+        obj.hide_set(True)
+        return
+
+    target = state["obj"]
+    state["obj"] = None
+    if target is None:
+        return
+    try:
+        target.hide_select = state["was_selectable"]
+        target.hide_set(state["was_hidden"])
+    except ReferenceError:
+        # The datablock was deleted while the run was in flight; nothing left
+        # to restore.
+        pass
+
+
+def _release_source_lock() -> None:
+    """Unlock whatever the pipeline locked; safe when nothing is locked."""
+    _set_source_locked(None, False)
+
+
 def _poll_timer():
     """Timer callback on Blender main thread — does NOT block UI interaction."""
     global _pipeline_result, _pipeline_error, _progress_step, _progress_pct
@@ -322,6 +366,7 @@ def _poll_timer():
                 scene.auto_topo.is_processing = False
         if not is_cancel:
             logger.error(f"Pipeline error: {err}")
+        _release_source_lock()
         _stop_poll_timer()
         return None  # Stop timer
 
@@ -386,6 +431,7 @@ def _fill_result_info(props, result, output_obj):
     props.status_message = t("Done!")
     props.progress = 100.0
     props.step_name = ""
+    _release_source_lock()
 
     # Select the new object
     bpy.ops.object.select_all(action='DESELECT')
@@ -408,11 +454,15 @@ class AUTOTOPO_OT_Retopologize(Operator):
 
     @classmethod
     def poll(cls, context):
-        return (
-            context.active_object is not None
-            and context.active_object.type == 'MESH'
-            and not context.scene.auto_topo.is_processing
-        )
+        obj = context.active_object
+        if obj is None or obj.type != 'MESH':
+            return False
+        if context.scene.auto_topo.is_processing:
+            return False
+        # Entering edit mode on the source mid-run is what corrupts the
+        # result; hide_select already blocks it, and this keeps the button
+        # honest when the user got there another way.
+        return obj.mode != 'EDIT'
 
     def execute(self, context):
         global _progress_step, _progress_pct, _pipeline_result, _pipeline_error
@@ -480,6 +530,11 @@ class AUTOTOPO_OT_Retopologize(Operator):
             self.report({'ERROR'}, _to_friendly_error("无效的网格数据"))
             props.is_processing = False
             return {'CANCELLED'}
+
+        # Extraction succeeded: from here the source must not change under
+        # the pipeline. Locked after extraction so a failure above leaves
+        # the object untouched.
+        _set_source_locked(obj, True)
 
         thread = threading.Thread(
             target=_run_engine_thread,

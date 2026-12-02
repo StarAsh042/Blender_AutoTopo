@@ -5,6 +5,26 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.4.0] - 2026-12-03
+
+### 变更
+
+- **高级参数折叠**：引擎参数块从两个平铺的 `box` 改成一个基本块加一个
+  默认收起的 `layout.panel("autotopo_advanced", default_closed=True)` 子面板。
+  QuadWild 有 13 个 `advanced` 参数，原来把侧栏撑到需要滚动才能点到
+  「执行拓扑重建」。
+- **源物体锁定**：提取网格成功后锁住源物体（`hide_select` + 隐藏），
+  完成、报错、取消、卸载四条路径都会解锁。锁定对同一对象重复调用是
+  幂等的，不会用已锁的值覆盖记住的原始状态。
+- **编辑模式拒跑**：`poll` 额外拒绝源物体处于 `EDIT` 模式，避免拓扑期间
+  改源网格导致结果与快照不一致。
+
+### 新增测试
+
+- `test/test_source_lock.py`：锁定/解锁的幂等性与四条退出路径收敛。
+- `test/test_advanced_subpanel.py`：高级块必须走
+  `layout.panel(default_closed=True)`。
+
 ## [2.3.1] - 2026-12-02
 
 把开发分支上 P1-P10 的技术债清理作为一次 patch 发布。
