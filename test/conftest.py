@@ -109,10 +109,10 @@ def pytest_collection_modifyitems(config, items):
 
 
 # numpy major/minor line the runtime baseline (Blender 3.4.1) ships.
-# ``requirements-dev.txt`` pins ``numpy==2.2.6`` for CI reproducibility.
+# ``requirements-dev.txt`` pins ``numpy==1.26.4`` for CI reproducibility.
 # A dev venv may carry a newer line, so a mismatch is reported as a
 # *warning* only — never a hard failure.
-_EXPECTED_NUMPY = (2, 2)
+_EXPECTED_NUMPY = (1, 26)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -131,7 +131,7 @@ def _warn_on_numpy_version_mismatch():
         warnings.warn(
             f"numpy {numpy.__version__} != runtime baseline "
             f"{_EXPECTED_NUMPY[0]}.{_EXPECTED_NUMPY[1]}.x "
-            "(Blender 3.4.1 bundles 2.2.6); engine output may differ. "
+            "(Blender 4.5.16 bundles 1.26.4); engine output may differ. "
             "This is a warning, not a failure.",
             UserWarning,
             stacklevel=1,

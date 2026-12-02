@@ -1,4 +1,4 @@
-"""Translation registration and runtime helpers for AutoTopo.
+"""Translation registration and runtime helpers for AutoTopology.
 
 Static UI strings (``name=`` / ``description=`` / ``bl_label=``) are
 translated by Blender itself: the catalog is keyed by the source string
@@ -18,7 +18,7 @@ from .i18n_catalog import TRANSLATIONS
 # Private translation context for runtime strings. The ``"*"`` context is
 # checked against Blender's built-in catalog first, so runtime strings
 # must not rely on it.
-_CONTEXT = "AutoTopo"
+_CONTEXT = "AutoTopology"
 
 _registered = False
 

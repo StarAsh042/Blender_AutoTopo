@@ -5,6 +5,35 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.4.0] - 2026-12-03
+
+把插件基线升到 Blender 4.5，同时收口命名、界面与镜像布线。**这是一次
+破坏性变更：不再支持 Blender 3.x。**
+
+### 破坏性变更
+
+- **只支持 Blender 4.5+**。`bl_info["blender"]` 改为 `(4, 5, 0)`，所有
+  3.x 兼容分支删除，不再为旧版本做条件回退。
+- **插件更名**：显示名 `AutoTopo` → `AutoTopology`，面板与侧栏分类同步
+  改名。安装目录名 `Blender_AutoTopo/` 保持不变，升级时不会留下两份插件。
+
+### 变更
+
+- **删除 3.x 兼容代码**：`_read_loop_normals` 只走 `corner_normals`，去掉
+  `calc_normals_split()` 与 `loops.foreach_get("normal")` 旧路径；去掉
+  `mesh.use_auto_smooth` 赋值（4.1 已移除该属性）。
+- **进度条**：只保留 `layout.progress()`，删除 3.4 的字符条回退与
+  `_PROGRESS_BAR_WIDTH` 常量。
+- **汉化**：只注册 `zh_HANS`。Blender 4.5 不再识别 3.x 的 `zh_CN` 别名，
+  继续注册只会掩盖目录失效。
+- **numpy 基线**改为 `1.26.4`，即 Blender 4.5.16 LTS 自带版本。
+- **CI** 下载 Blender `4.5.16`。
+
+### 移除
+
+- `test/test_mesh_io_compat.py`：整个文件都是 `use_auto_smooth` 赋值守卫，
+  该赋值已不存在，守卫失去意义。
+
 ## [2.3.1] - 2026-12-02
 
 把开发分支上 P1-P10 的技术债清理作为一次 patch 发布。

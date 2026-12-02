@@ -2,7 +2,7 @@
 
 Enforces:
 1. Every user-visible English msgid used by the addon exists in the
-   zh_CN catalog (I18N-3: default language complete).
+   zh_HANS catalog (I18N-3: default language complete).
 2. The catalog contains no stale entries the code never uses.
 3. Every msgid and its translation use the same placeholder names
    (I18N-2).
@@ -155,7 +155,7 @@ def check_parity(catalog):
 
 def test_default_language_is_complete():
     missing, _, _ = check_parity(_CATALOG._ENTRIES)
-    assert not missing, f"msgids missing from zh_CN catalog: {sorted(missing)}"
+    assert not missing, f"msgids missing from zh_HANS catalog: {sorted(missing)}"
 
 
 def test_catalog_has_no_stale_entries():
@@ -180,19 +180,18 @@ def test_negative_missing_key_is_detected():
 
 def test_translations_register_ui_contexts():
     """Blender draws RNA properties and operator buttons in dedicated
-    contexts; registering only '*' and 'AutoTopo' leaves those strings
-    untranslated (issue #7)."""
+    contexts; registering only '*' and the runtime context leaves those
+    strings untranslated (issue #7)."""
     required = {
         ("*", "Target Face Count"),
-        ("AutoTopo", "Target Face Count"),
+        ("AutoTopology", "Target Face Count"),
         ("Operator", "Retopologize"),
         ("RNA", "Target Face Count"),
         ("RNA", "Adaptive Density"),
     }
-    for locale in ("zh_HANS", "zh_CN"):
-        catalog = _CATALOG.TRANSLATIONS[locale]
-        missing = sorted(key for key in required if key not in catalog)
-        assert not missing, "%s missing UI-context keys: %s" % (locale, missing)
+    catalog = _CATALOG.TRANSLATIONS["zh_HANS"]
+    missing = sorted(key for key in required if key not in catalog)
+    assert not missing, "zh_HANS missing UI-context keys: %s" % (missing,)
 
 
 def test_retopologize_button_uses_explicit_translation():
@@ -234,19 +233,19 @@ def test_retopologize_button_uses_explicit_translation():
         )
 
 
-def test_translations_register_both_locale_keys():
-    """Blender 3.x uses zh_CN; 4.0+ uses zh_HANS.
+def test_translations_register_zh_hans_locale():
+    """Blender 4.5 names Simplified Chinese "zh_HANS" (BCP 47).
 
-    Both locales must be registered or the whole catalog is silently
-    ignored on the other major version. Guard the registration surface
-    itself, which test_i18n_runtime.py cannot reach without Blender.
+    The 3.x alias "zh_CN" was dropped with the 4.5 baseline: Blender 4.5
+    never looks it up, so registering it would only hide a broken
+    catalog. Guard the registration surface itself, which
+    test_i18n_runtime.py cannot reach without Blender.
     """
     translations = _CATALOG.TRANSLATIONS
     expected = {
         (context, msgid): text
-        for context in ("*", "AutoTopo", "Operator", "RNA")
+        for context in ("*", "AutoTopology", "Operator", "RNA")
         for msgid, text in _CATALOG._ENTRIES.items()
     }
-    for locale in ("zh_CN", "zh_HANS"):
-        assert locale in translations, f"missing locale key: {locale}"
-        assert translations[locale] == expected, f"catalog mismatch for {locale}"
+    assert set(translations) == {"zh_HANS"}, sorted(translations)
+    assert translations["zh_HANS"] == expected
