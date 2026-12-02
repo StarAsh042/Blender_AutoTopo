@@ -1,6 +1,6 @@
 """Package Blender_AutoTopo into a Blender-installable zip.
 
-Produces dist/Blender_AutoTopo-2.3.0.zip with every addon file under a
+Produces dist/Blender_AutoTopo-<version>.zip with every addon file under a
 top-level ``Blender_AutoTopo/`` directory, excluding dev/CI artifacts:
 agent and plan-mode scratch directories, ``deliverables``, ``dist``,
 ``.pytest_cache``, ``.github`` (CI config), any ``__pycache__`` tree,
@@ -13,17 +13,36 @@ whole project plus editor scratch files at the root, and walking into
 either ships a duplicate addon and megabytes of unrelated files.
 """
 
+import ast
 import os
 import re
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PREFIX = "Blender_AutoTopo"
+
+
+def addon_version() -> str:
+    """Read bl_info version from the addon without importing bpy."""
+    init_path = os.path.join(ROOT, "__init__.py")
+    with open(init_path, "r", encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), filename=init_path)
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "bl_info" for t in node.targets
+        ) and isinstance(node.value, ast.Dict):
+            for key, value in zip(node.value.keys, node.value.values):
+                if isinstance(key, ast.Constant) and key.value == "version":
+                    parts = [p.value for p in value.elts]
+                    return ".".join(str(p) for p in parts)
+    raise RuntimeError(f"bl_info['version'] not found in {init_path}")
+
+
+VERSION = addon_version()
 # AUTOTOPO_DIST lets a test build into a temporary directory instead of
 # overwriting the real dist/ the release flow depends on.
 DIST = os.environ.get("AUTOTOPO_DIST") or os.path.join(ROOT, "dist")
-OUT = os.path.join(DIST, "Blender_AutoTopo-2.3.0.zip")
-
-PREFIX = "Blender_AutoTopo"
+OUT = os.path.join(DIST, f"Blender_AutoTopo-{VERSION}.zip")
 
 EXCLUDE_DIRS = {
     ".workbuddy-ai",

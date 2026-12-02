@@ -696,9 +696,14 @@ def run_quadwild(
         # a scanned asset routinely arrives with hundreds of separate islands.
         # The DLL cannot be interrupted once running, so reject up front.
         if input_mesh.edge_keys is not None and len(input_mesh.edge_keys):
-            n_shells = count_surface_shells(
+            n_shells, shells_converged = count_surface_shells(
                 input_mesh.n_verts, input_mesh.edge_keys,
             )
+            if not shells_converged:
+                logger.warning(
+                    "QuadWild: 外壳计数未在迭代上限内收敛，"
+                    f"当前 {n_shells} 个只是下界，实际可能更少"
+                )
             estimate = _estimate_runtime_seconds(n_shells)
             logger.info(
                 f"QuadWild: {n_shells} disconnected shells, "

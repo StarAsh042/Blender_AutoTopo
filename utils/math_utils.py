@@ -234,7 +234,7 @@ def count_surface_shells(
     n_verts: int,
     edges: np.ndarray,
     max_iters: int = 256,
-) -> int:
+) -> Tuple[int, bool]:
     """Count disconnected surface shells (connected components of the edge graph).
 
     QuadWild's cost tracks the number of disconnected shells, not the vertex
@@ -253,16 +253,18 @@ def count_surface_shells(
             shells at 32 rounds and only reached 797 at 100.
 
     Returns:
-        Number of disconnected surface shells.
+        (shell count, whether union-find converged within the budget).
+        A False flag means the count is a lower bound.
     """
     if n_verts == 0 or len(edges) == 0:
-        return 0
+        return 0, True
 
     edges = np.asarray(edges, dtype=np.int64).reshape(-1, 2)
     a = edges[:, 0]
     b = edges[:, 1]
 
     parent = np.arange(n_verts, dtype=np.int64)
+    converged = False
     for _ in range(max_iters):
         pa = parent[a]
         pb = parent[b]
@@ -275,13 +277,14 @@ def count_surface_shells(
         # Pointer jumping halves every remaining chain per round.
         new = new[new]
         if np.array_equal(new, parent):
+            converged = True
             break
         parent = new
 
     used = np.zeros(n_verts, dtype=bool)
     used[a] = True
     used[b] = True
-    return int(len(np.unique(parent[used])))
+    return int(len(np.unique(parent[used]))), converged
 
 
 def compute_bounding_box(vertices: np.ndarray) -> Tuple[np.ndarray, float]:
