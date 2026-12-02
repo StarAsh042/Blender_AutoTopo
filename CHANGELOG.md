@@ -34,6 +34,37 @@
 - `test/test_mesh_io_compat.py`：整个文件都是 `use_auto_smooth` 赋值守卫，
   该赋值已不存在，守卫失去意义。
 
+## [2.4.0] - 2026-12-03
+
+### 修复
+
+- **Ctrl+Z 崩溃（第 2 项）**。崩溃报告指向撤销解码：
+  `memfile_undosys_step_decode` → `BKE_scene_set_background` → 访问违规。
+  原因是管线在定时器回调里收尾：定时器不是打开撤销步的地方，
+  `bpy.data.objects.new` + `collection.objects.link` 把物体加进了场景，
+  撤销历史却仍停在旧快照上。快照不认识这个新物体，下一次 Ctrl+Z 解码旧
+  快照时，`BKE_scene_set_background` 遍历的视图层对象集与场景对不上，
+  于是解引用了已释放的内存。
+
+  现在创建完成后立刻 `bpy.ops.ed.undo_push()` 写一个检查点，让历史和场景
+  始终一致；撤销/重做会**跨过**结果，而不是走进它。检查点失败时只记警告，
+  不打断重拓扑（后台模式或用户关掉撤销时不应该让任务失败）。
+
+- **多场景重复建物体**：输出物体的创建原来写在 `for scene in bpy.data.scenes`
+  循环里，凡是带 `auto_topo` 属性的场景都会各建一份，全部塞进同一个集合。
+  现在创建提到循环之前，只建一次，循环里只写各自场景的 UI 属性。
+
+- **定时器里调运算符**：结果选中原来走 `bpy.ops.object.select_all`，同样在
+  定时器上下文里，上下文不保证有效，也又一次扰动撤销历史。改为 `select_set`
+  + `view_layer.objects.active` 的数据 API。
+
+### 新增测试
+
+- `test/test_undo_safety.py`：检查点在撤销不可用时必须是空操作而不能崩；
+  创建后撤销必须干净回到创建前、重做必须回到创建后；并静态断言收尾路径
+  确实写了检查点、确实只创建一次、选中确实不走运算符。
+  已实测：去掉检查点后该测试立即失败（`completion path must checkpoint`）。
+
 ## [2.3.1] - 2026-12-02
 
 把开发分支上 P1-P10 的技术债清理作为一次 patch 发布。

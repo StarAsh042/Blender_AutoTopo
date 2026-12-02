@@ -65,6 +65,7 @@ _ENTRIES = {
     "Silhouette error: {err:.4f}": "剪影误差: {err:.4f}",
     "Patches: {patches}": "分片数: {patches}",
     "Done!": "完成!",
+    "Retopology result": "重拓扑结果",
 
     # ── User-facing error messages (slice 4) ──
     "Processing failed: an unknown error occurred. See the log for details.":
