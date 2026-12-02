@@ -66,11 +66,41 @@ def _run():
     assert after_redo == created, after_redo
 
     # The handler must create exactly one object even with several scenes.
+    # Checked structurally, not by text order: the handler also loops over
+    # scenes to read properties, so a position comparison would be brittle
+    # and would silently pass or fail for the wrong reason.
+    import ast
+    tree = ast.parse(inspect.getsource(ops._handle_pipeline_done))
+    func = tree.body[0]
+
+    def _is_scene_loop(node):
+        return (isinstance(node, ast.For)
+                and 'bpy.data.scenes' in ast.unparse(node.iter))
+
+    def _count_creates(node):
+        """Count mesh_data_to_blender calls at or below ``node``."""
+        total = 0
+        for sub in ast.walk(node):
+            if not isinstance(sub, ast.Call):
+                continue
+            fname = (getattr(sub.func, "id", None)
+                     or getattr(sub.func, "attr", None))
+            if fname == "mesh_data_to_blender":
+                total += 1
+        return total
+
+    total_creates = _count_creates(func)
+    assert total_creates == 1, (
+        "output must be created in exactly one place: %d found"
+        % total_creates)
+    for node in ast.walk(func):
+        if not _is_scene_loop(node):
+            continue
+        for stmt in node.body:
+            assert _count_creates(stmt) == 0, (
+                "output creation must not sit inside the per-scene loop, "
+                "or it builds one duplicate per scene")
     src = inspect.getsource(ops._handle_pipeline_done)
-    assert "mesh_data_to_blender(" in src
-    create_pos = src.index("mesh_data_to_blender(")
-    loop_pos = src.index("for scene in bpy.data.scenes:")
-    assert create_pos < loop_pos, "output must be created once, before the loop"
     assert "_push_undo_checkpoint(" in src, "completion path must checkpoint"
 
     # Selection must not go through an operator from a timer callback.
