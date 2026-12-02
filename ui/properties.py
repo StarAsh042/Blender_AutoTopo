@@ -74,12 +74,14 @@ class AutoTopoProperties(PropertyGroup):
         name="Processing",
         description="Whether retopology is currently running",
         default=False,
+        options={'SKIP_SAVE'},
     )
 
     status_message: StringProperty(
         name="Status",
         description="Current status message",
         default="",
+        options={'SKIP_SAVE'},
     )
 
     # NOTE: 内部状态，仅供面板只读展示（panels.py 用 layout.progress()
@@ -91,18 +93,21 @@ class AutoTopoProperties(PropertyGroup):
         min=0.0,
         max=100.0,
         subtype='PERCENTAGE',
+        options={'SKIP_SAVE'},
     )
 
     step_name: StringProperty(
         name="Current Step",
         description="Name of the step currently running",
         default="",
+        options={'SKIP_SAVE'},
     )
 
     last_result_info: StringProperty(
         name="Last Result",
         description="Result information from the last retopology run",
         default="",
+        options={'SKIP_SAVE'},
     )
 
     # === QuadWild 参数（与 engines/quadwild_engine.py 的 SettingSpec 同步） ===
