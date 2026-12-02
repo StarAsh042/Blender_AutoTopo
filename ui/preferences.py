@@ -1,4 +1,4 @@
-"""AutoTopo addon preferences.
+"""AutoTopology addon preferences.
 
 Holds optional manual paths for the external CLI engines
 (AutoRemesher, QuadriFlow). Left empty, the engines use the binary

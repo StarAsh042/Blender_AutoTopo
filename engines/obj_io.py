@@ -30,7 +30,7 @@ def write_obj(filepath: str, vertices: np.ndarray, faces) -> None:
     """
     verts = np.asarray(vertices, dtype=np.float64)
     with open(filepath, 'w') as f:
-        f.write("# AutoTopo export\n")
+        f.write("# AutoTopology export\n")
 
         # Vertex block
         _write_vertex_block(f, verts)

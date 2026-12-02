@@ -1,4 +1,4 @@
-"""Blender UI panels for AutoTopo.
+"""Blender UI panels for AutoTopology.
 
 The panel is engine-driven: it looks the selected engine up in the
 registry and draws whatever :class:`SettingSpec` that engine declares —
@@ -37,7 +37,7 @@ def _draw_progress(layout, props):
 
 
 class AUTOTOPO_PT_MainPanel(Panel):
-    """AutoTopo main panel - 3D View sidebar."""
+    """AutoTopology main panel - 3D View sidebar."""
 
     bl_label = "AutoTopology"
     bl_idname = "AUTOTOPO_PT_MainPanel"

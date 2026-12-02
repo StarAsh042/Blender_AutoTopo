@@ -990,7 +990,7 @@ class QuadWildEngine(RemeshEngine):
             precision=1,
             unit="%",
             description="允许输出面数相对目标的偏差（百分比），超出则重跑四边面化",
-            source="AutoTopo 工程取值",
+            source="AutoTopology 工程取值",
         ),
         SettingSpec(
             key="qw_adaptive_density",
@@ -999,7 +999,7 @@ class QuadWildEngine(RemeshEngine):
             default=True,
             description="按细节分布面数：破损/高曲率区域更密、平面更疏"
                         "（先跑粗 QuadWild 基底再误差驱动细分）",
-            source="AutoTopo 工程默认开启",
+            source="AutoTopology 工程默认开启",
         ),
         SettingSpec(
             key="qw_isometry",
