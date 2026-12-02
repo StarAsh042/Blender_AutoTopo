@@ -112,13 +112,16 @@ def _run():
         got = _axis_parallel(merged, 0)
 
         print("align plain=%.3f mirrored=%.3f" % (base, got))
-        # Measured 0.231 -> 0.463. Guard the direction with a margin: the
-        # point is that mirroring roughly doubles the ratio, and a
-        # regression that loses the half-cut route would fall back to ~0.23.
+        # Assert the RATIO only. Two runs on this machine measured
+        # 0.225 -> 0.481 and 0.231 -> 0.466, but CI produced 0.213 -> 0.363,
+        # so QuadWild is not deterministic enough for an absolute floor -- an
+        # earlier 0.40 floor failed CI at 0.363 while the route was working
+        # exactly as intended. What is stable across all three runs is the
+        # ratio (x2.14, x2.01, x1.70), which is what the route actually
+        # buys: dropping the half-cut falls back to ~1.0.
         assert got > base * 1.5, (
-            "mirror route must roughly double axis alignment: %.3f -> %.3f"
-            % (base, got))
-        assert got > 0.40, "measured alignment regressed: %.3f" % got
+            "mirror route must substantially raise axis alignment: "
+            "%.3f -> %.3f (x%.2f)" % (base, got, got / base if base else 0))
 
         sym = _symmetric(merged, 0)
         print("symmetry plain=%.3f mirrored=%.3f" % (
