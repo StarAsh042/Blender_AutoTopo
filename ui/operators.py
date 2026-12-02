@@ -1,4 +1,4 @@
-"""Blender operators for AutoTopo.
+"""Blender operators for AutoTopology.
 
 The retopologize operator is engine-agnostic: it looks the selected
 engine up in the registry, builds a ``settings`` dict from the engine's

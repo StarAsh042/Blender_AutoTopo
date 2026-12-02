@@ -32,7 +32,7 @@ def _load_new():
 def write_obj_old(filepath, vertices, faces):
     verts = np.asarray(vertices, dtype=np.float64)
     with open(filepath, 'w') as f:
-        f.write("# AutoTopo export\n")
+        f.write("# AutoTopology export\n")
         cols = [np.char.mod('%.7f', verts[:, j]) for j in range(3)]
         vlines = np.char.add(np.char.add(cols[0], ' '),
                              np.char.add(cols[1], np.char.add(' ', cols[2])))

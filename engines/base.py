@@ -1,4 +1,4 @@
-"""Engine abstraction for AutoTopo remesh backends.
+"""Engine abstraction for AutoTopology remesh backends.
 
 Every remeshing backend (QuadWild, QuadriFlow, AutoRemesher, ...) is a
 :class:`RemeshEngine` subclass registered through :func:`register_engine`.

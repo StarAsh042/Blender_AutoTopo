@@ -9,7 +9,7 @@ Core Design Principle: Silhouette fidelity > quad purity.
 
 bl_info = {
     "name": "AutoTopology",
-    "author": "AutoTopo Team",
+    "author": "AutoTopology Team",
     "version": (2, 4, 0),
     "blender": (4, 5, 0),
     "location": "View3D > Sidebar > AutoTopology",
@@ -67,7 +67,7 @@ def _reset_runtime_state(dummy=None):
 
 
 def register():
-    """Register the AutoTopo plugin with Blender."""
+    """Register the AutoTopology plugin with Blender."""
     from .ui.i18n import register_translations
     register_translations(__name__)
 
@@ -76,7 +76,7 @@ def register():
         import numpy  # noqa: F401
     except ImportError as e:
         raise RuntimeError(
-            f"AutoTopo: 缺少依赖库 numpy，请运行: pip install numpy"
+            f"AutoTopology: 缺少依赖库 numpy，请运行: pip install numpy"
         ) from e
 
     from .ui.properties import AutoTopoProperties
@@ -112,11 +112,11 @@ def register():
     bpy.utils.register_class(AUTOTOPO_PT_MainPanel)
 
     from .utils.logger import logger
-    logger.info("AutoTopo plugin registered")
+    logger.info("AutoTopology plugin registered")
 
 
 def unregister():
-    """Unregister the AutoTopo plugin from Blender."""
+    """Unregister the AutoTopology plugin from Blender."""
     # Refuse to unregister while a remesh worker is still running:
     # dropping classes mid-run breaks the completion callback, and
     # releasing the QuadWild DLLs under a running thread would crash.
@@ -124,7 +124,7 @@ def unregister():
         auto_topo = getattr(scene, 'auto_topo', None)
         if auto_topo is not None and auto_topo.is_processing:
             raise RuntimeError(
-                "AutoTopo: 重拓扑正在运行，请先取消或等待完成后再卸载插件"
+                "AutoTopology: 重拓扑正在运行，请先取消或等待完成后再卸载插件"
             )
 
     from .ui.properties import AutoTopoProperties
@@ -172,7 +172,7 @@ def unregister():
             pass
 
     from .utils.logger import logger
-    logger.info("AutoTopo plugin unregistered")
+    logger.info("AutoTopology plugin unregistered")
 
     from .ui.i18n import unregister_translations
     unregister_translations(__name__)
