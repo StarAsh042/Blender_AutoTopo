@@ -1,4 +1,4 @@
-"""Blender operators for AutoTopo.
+"""Blender operators for AutoTopology.
 
 The retopologize operator is engine-agnostic: it looks the selected
 engine up in the registry, builds a ``settings`` dict from the engine's
@@ -328,9 +328,55 @@ def _poll_timer():
     return 0.5  # Continue polling every 0.5s (reduced frequency for less UI lag)
 
 
+def _push_undo_checkpoint(message):
+    """Record the datablocks just created as one undo step.
+
+    The pipeline finishes on a timer, and a timer is not a place where Blender
+    opens an undo step. ``bpy.data.objects.new`` + ``collection.objects.link``
+    therefore adds an object to the scene while the undo history still holds
+    the previous snapshot, which does not know that object. The next Ctrl+Z
+    decodes that older snapshot; ``BKE_scene_set_background`` then walks a
+    view-layer object set that no longer matches and dereferences freed
+    memory -- an access violation inside undo decode, which is exactly the
+    stack the crash report shows.
+
+    Pushing a checkpoint after the creation keeps the two in step, so undo and
+    redo step over the result instead of walking into it.
+    """
+    try:
+        bpy.ops.ed.undo_push(message=message)
+        logger.info(f"已写入撤销检查点：{message}")
+    except Exception as e:
+        # Undo can be disabled (background mode, user preference). That is not
+        # a reason to fail the run: the object is still created and usable,
+        # only the undo history is not extended.
+        logger.warning(f"写入撤销检查点失败（不影响结果）: {e}")
+
+
 def _handle_pipeline_done(result):
     """Handle pipeline completion on main thread."""
     global _obj_name, _source_matrix
+
+    # The output object is created once, before any scene is touched. Doing it
+    # inside the scene loop built one duplicate per scene that carries the
+    # property, and every duplicate landed in the same collection.
+    output_obj = None
+    create_error = None
+    if result.success and result.output_mesh is not None:
+        try:
+            output_obj = mesh_data_to_blender(
+                result.output_mesh,
+                name=f"{_obj_name}_retopo",
+                matrix_world=_source_matrix,
+            )
+            result.output_face_count = len(output_obj.data.polygons)
+            # Undo safety: see _push_undo_checkpoint. Must happen on the main
+            # thread, right after the creation, before any further edit.
+            _push_undo_checkpoint(t("Retopology result"))
+        except Exception as e:
+            import traceback
+            create_error = e
+            logger.error(f"创建输出网格失败:\n{traceback.format_exc()}")
 
     for scene in bpy.data.scenes:
         if not hasattr(scene, 'auto_topo'):
@@ -338,26 +384,13 @@ def _handle_pipeline_done(result):
         props = scene.auto_topo
         props.is_processing = False
 
-        if result.success and result.output_mesh is not None:
-            try:
-                output_obj = mesh_data_to_blender(
-                    result.output_mesh,
-                    name=f"{_obj_name}_retopo",
-                    matrix_world=_source_matrix,
-                )
-                # Degenerate/duplicate faces are dropped while building the
-                # mesh (mesh_data_to_blender logs the count), so report what
-                # actually landed in Blender instead of the engine's
-                # pre-filter count.
-                result.output_face_count = len(output_obj.data.polygons)
-                _fill_result_info(props, result, output_obj)
-            except Exception as e:
-                import traceback
-                tb = traceback.format_exc()
-                # 面板只显示中文说明；完整栈写入日志，不暴露给用户。
-                props.status_message = _to_friendly_error(f"创建网格失败: {e}")
-                props.step_name = ""
-                logger.error(f"创建输出网格失败:\n{tb}")
+        if output_obj is not None:
+            _fill_result_info(props, result, output_obj)
+        elif create_error is not None:
+            # 面板只显示中文说明；完整栈写入日志，不暴露给用户。
+            props.status_message = _to_friendly_error(
+                f"创建网格失败: {create_error}")
+            props.step_name = ""
         elif result.success:
             props.status_message = t(
                 "Error: the engine finished but produced no output mesh")
@@ -369,8 +402,26 @@ def _handle_pipeline_done(result):
             logger.error(f"拓扑重建失败: {result.error_message}")
 
 
+def _select_output(obj):
+    """Make the result the active, sole selected object.
+
+    Done with the data API rather than ``bpy.ops.object.select_all``: this runs
+    from a timer, where operator context is not guaranteed, and every operator
+    call is another chance to disturb the undo history.
+    """
+    try:
+        view_layer = bpy.context.view_layer
+        for other in view_layer.objects:
+            if other is not obj and other.select_get():
+                other.select_set(False)
+        obj.select_set(True)
+        view_layer.objects.active = obj
+    except Exception as e:
+        logger.warning(f"选中结果对象失败: {e}")
+
+
 def _fill_result_info(props, result, output_obj):
-    """Update UI with result statistics and select the output object."""
+    """Update UI with result statistics for one scene."""
     info_lines = [
         t("Output: {verts} verts / {faces} faces",
           verts=result.output_vert_count, faces=result.output_face_count),
@@ -387,10 +438,7 @@ def _fill_result_info(props, result, output_obj):
     props.progress = 100.0
     props.step_name = ""
 
-    # Select the new object
-    bpy.ops.object.select_all(action='DESELECT')
-    output_obj.select_set(True)
-    bpy.context.view_layer.objects.active = output_obj
+    _select_output(output_obj)
 
     logger.info(
         f"拓扑重建完成: {result.output_face_count} 面 "
