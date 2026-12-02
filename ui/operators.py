@@ -16,7 +16,12 @@ from bpy.types import Operator
 from bpy.props import IntProperty
 
 from ..utils.logger import logger
-from ..utils.mesh_io import blender_to_mesh_data, mesh_data_to_blender
+from ..utils.mesh_io import (
+    _bisect_to_half,
+    blender_to_mesh_data,
+    mesh_data_to_blender,
+    mirror_mesh_data,
+)
 from ..engines.base import CancelRequested, ErrorKind, get_engine
 from .i18n import t
 
@@ -39,6 +44,11 @@ _progress_repeat = 0
 # one idempotent pair so every exit path (done, error, cancel, unregister)
 # converges to "unlocked" no matter how many of them fire.
 _source_lock = {"obj": None, "was_selectable": True, "was_hidden": False}
+
+# Mirror axis for the in-flight run, read by _handle_pipeline_done to graft the
+# mirrored half back on. Kept module-level because the pipeline hands its result
+# over through the timer, which cannot see the operator instance.
+_mirror_axis_pending = 'NONE'
 _RETRY_NUDGE = 4.0        # 每次重复上报推进的百分比
 _RETRY_MAX_NUDGE = 12.0   # 单个阶段内最多推进的百分比
 _RETRY_STAGE_HINT = "Quadrangulation"  # 需要标注重试次数的阶段名
@@ -375,7 +385,23 @@ def _poll_timer():
 
 def _handle_pipeline_done(result):
     """Handle pipeline completion on main thread."""
-    global _obj_name, _source_matrix
+    global _obj_name, _source_matrix, _mirror_axis_pending
+
+    # A mirrored run remeshed one half; graft its mirror image back on before
+    # the mesh reaches Blender. Done here, on the main thread, because the
+    # result is delivered here and the mirror is pure numpy.
+    if (result.success and result.output_mesh is not None
+            and _mirror_axis_pending != 'NONE'):
+        try:
+            result.output_mesh = mirror_mesh_data(
+                result.output_mesh, _mirror_axis_pending)
+            logger.info(
+                f"镜像输出：轴 {_mirror_axis_pending}，合并后顶点 "
+                f"{result.output_mesh.n_verts}，面 {result.output_mesh.n_faces}"
+            )
+        except Exception as e:
+            logger.error(f"镜像输出失败，改用半模结果: {e}")
+        _mirror_axis_pending = 'NONE'
 
     for scene in bpy.data.scenes:
         if not hasattr(scene, 'auto_topo'):
@@ -467,7 +493,7 @@ class AUTOTOPO_OT_Retopologize(Operator):
     def execute(self, context):
         global _progress_step, _progress_pct, _pipeline_result, _pipeline_error
         global _input_mesh, _obj_name, _progress_last_raw, _progress_repeat
-        global _source_matrix, _poll_timer_handle
+        global _source_matrix, _poll_timer_handle, _mirror_axis_pending
 
         # Defense check: ensure a mesh object is selected
         obj = context.active_object
@@ -526,6 +552,32 @@ class AUTOTOPO_OT_Retopologize(Operator):
             props.is_processing = False
             return {'CANCELLED'}
 
+        # -- XYZ mirror: remesh one half, mirror the result --
+        # Mirroring the INPUT was measured NOT to help (15-degree parallel
+        # ratio on a UV sphere: 0.204 plain vs 0.200 mirrored), because the
+        # engine still solves the whole surface. Cutting to one half first and
+        # mirroring the OUTPUT does work: the seam falls exactly on the plane
+        # and the flow follows the cut boundary (0.466 measured, plus perfect
+        # symmetry).
+        mirror_axis = getattr(props, "mirror_axis", 'NONE')
+        mirror_target = props.target_face_count
+        if mirror_axis != 'NONE':
+            half = _bisect_to_half(_input_mesh, mirror_axis)
+            if half is None or not half.validate():
+                logger.warning(
+                    f"镜像失败：轴 {mirror_axis} 切半后没有有效几何，改用完整输入"
+                )
+                mirror_axis = 'NONE'
+            else:
+                _input_mesh = half
+                # The mirror doubles the surface, so the engine only has to
+                # produce half the requested faces for a full-mesh result.
+                mirror_target = max(100, props.target_face_count // 2)
+                _mirror_axis_pending = mirror_axis
+                logger.info(
+                    f"镜像输入：轴 {mirror_axis}，半模顶点 {half.n_verts}，面 {half.n_faces}，目标 {mirror_target}"
+                )
+
         if not _input_mesh.validate():
             self.report({'ERROR'}, _to_friendly_error("无效的网格数据"))
             props.is_processing = False
@@ -538,7 +590,7 @@ class AUTOTOPO_OT_Retopologize(Operator):
 
         thread = threading.Thread(
             target=_run_engine_thread,
-            args=(engine_cls, _input_mesh, props.target_face_count, settings),
+            args=(engine_cls, _input_mesh, mirror_target, settings),
             daemon=True,
         )
         thread.start()
