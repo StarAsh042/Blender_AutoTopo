@@ -25,6 +25,7 @@ from .i18n import t
 _progress_lock = threading.Lock()
 _progress_step = ""
 _progress_pct = 0.0
+_poll_timer_handle = None
 # 显示层平滑：四边面化阶段最多重试 3 次，引擎每次上报同一百分比
 # （quadwild_engine.py 的重试循环），会让最长阶段看起来「冻结」。
 # 这里统计重复上报次数，把展示值逐步推进并标注「重试 n/3」，
@@ -247,6 +248,18 @@ def _resolve_exe_path(engine_id: str, context) -> str:
     return ""
 
 
+def _stop_poll_timer():
+    """Explicitly unregister the polling timer (idempotent)."""
+    global _poll_timer_handle
+    handle = _poll_timer_handle
+    _poll_timer_handle = None
+    if handle is not None:
+        try:
+            bpy.app.timers.unregister(handle)
+        except Exception:
+            pass
+
+
 def _poll_timer():
     """Timer callback on Blender main thread — does NOT block UI interaction."""
     global _pipeline_result, _pipeline_error, _progress_step, _progress_pct
@@ -290,6 +303,7 @@ def _poll_timer():
         result = _pipeline_result
         _pipeline_result = None
         _handle_pipeline_done(result)
+        _stop_poll_timer()
         return None  # Stop timer
 
     # Check for thread error
@@ -308,6 +322,7 @@ def _poll_timer():
                 scene.auto_topo.is_processing = False
         if not is_cancel:
             logger.error(f"Pipeline error: {err}")
+        _stop_poll_timer()
         return None  # Stop timer
 
     return 0.5  # Continue polling every 0.5s (reduced frequency for less UI lag)
@@ -402,7 +417,7 @@ class AUTOTOPO_OT_Retopologize(Operator):
     def execute(self, context):
         global _progress_step, _progress_pct, _pipeline_result, _pipeline_error
         global _input_mesh, _obj_name, _progress_last_raw, _progress_repeat
-        global _source_matrix
+        global _source_matrix, _poll_timer_handle
 
         # Defense check: ensure a mesh object is selected
         obj = context.active_object
@@ -444,6 +459,13 @@ class AUTOTOPO_OT_Retopologize(Operator):
         if exe_path:
             settings["exe_path"] = exe_path
 
+        # Mark processing BEFORE extraction so the panel shows the
+        # cancellable wait state while the main thread reads the mesh.
+        props.is_processing = True
+        props.progress = 0.0
+        props.step_name = t("Starting...")
+        props.status_message = t("Processing...")
+
         # ── Extract input mesh on the main thread ──
         try:
             _input_mesh = blender_to_mesh_data(obj)
@@ -451,17 +473,13 @@ class AUTOTOPO_OT_Retopologize(Operator):
             import traceback
             logger.error(f"网格数据提取失败:\n{traceback.format_exc()}")
             self.report({'ERROR'}, _to_friendly_error(f"网格数据提取失败: {e}"))
+            props.is_processing = False
             return {'CANCELLED'}
 
         if not _input_mesh.validate():
             self.report({'ERROR'}, _to_friendly_error("无效的网格数据"))
+            props.is_processing = False
             return {'CANCELLED'}
-
-        # Mark processing
-        props.is_processing = True
-        props.progress = 0.0
-        props.step_name = t("Starting...")
-        props.status_message = t("Processing...")
 
         thread = threading.Thread(
             target=_run_engine_thread,
@@ -471,7 +489,8 @@ class AUTOTOPO_OT_Retopologize(Operator):
         thread.start()
 
         # Register non-blocking timer (does NOT block UI interaction)
-        bpy.app.timers.register(_poll_timer, first_interval=0.1)
+        _poll_timer_handle = bpy.app.timers.register(
+            _poll_timer, first_interval=0.1)
 
         self.report({'INFO'}, t("Retopology started; you can keep working in the background..."))
         return {'FINISHED'}
