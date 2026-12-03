@@ -16,11 +16,10 @@ from bpy.props import IntProperty
 
 from ..utils.logger import logger
 from ..utils.mesh_io import (
-    _bisect_to_half,
+    symmetrize_mesh_data,
+    split_half_mesh,
     blender_to_mesh_data,
     mesh_data_to_blender,
-    mirror_mesh_data,
-    weld_mirror_seam,
 )
 from ..engines.base import CancelRequested, ErrorKind, get_engine
 from .i18n import t
@@ -28,6 +27,13 @@ from .i18n import t
 
 # ── Thread-safe progress state (module-level, shared with worker thread) ──
 _progress_lock = threading.Lock()
+
+# Per-run mirror strategy, set in execute() and consumed when the pipeline
+# finishes. 'half' = engine saw one half, output needs mirroring; 'full' =
+# engine saw a full symmetric mesh, output still needs symmetry repair.
+_mirror_axis_pending = 'NONE'
+_mirror_space_pending = 'WORLD'
+_mirror_engine_half = False
 _progress_step = ""
 _progress_pct = 0.0
 _poll_timer_handle = None
@@ -45,10 +51,6 @@ _progress_repeat = 0
 # converges to "unlocked" no matter how many of them fire.
 _source_lock = {"obj": None, "was_selectable": True, "was_hidden": False}
 
-# Mirror axis for the in-flight run, read by _handle_pipeline_done to graft the
-# mirrored half back on. Kept module-level because the pipeline hands its result
-# over through the timer, which cannot see the operator instance.
-_mirror_axis_pending = 'NONE'
 _RETRY_NUDGE = 4.0        # 每次重复上报推进的百分比
 _RETRY_MAX_NUDGE = 12.0   # 单个阶段内最多推进的百分比
 _RETRY_STAGE_HINT = "Quadrangulation"  # 需要标注重试次数的阶段名
@@ -386,36 +388,33 @@ def _push_undo_checkpoint(message):
 
 def _handle_pipeline_done(result):
     """Handle pipeline completion on main thread."""
-    global _obj_name, _source_matrix, _mirror_axis_pending
+    global _obj_name, _source_matrix
 
-    # A mirrored run remeshed one half; graft its mirror image back on before
-    # the mesh reaches Blender. Done here, on the main thread, because the
-    # result is delivered here and the mirror is pure numpy.
+    # Mirror post-processing runs on the MeshData, before it reaches Blender.
+    # AutoRemesher saw one half, so its output must be completed.
+    # QuadriFlow/QuadWild saw a full symmetric mesh but drift during
+    # remeshing; symmetrize the result so the final topology is exactly
+    # mirror-symmetric. Doing it here instead of on the created object means
+    # the object is built exactly once, which is what the undo checkpoint
+    # below assumes.
     if (result.success and result.output_mesh is not None
             and _mirror_axis_pending != 'NONE'):
-        axis = _mirror_axis_pending
-        # The property lives on the scene, not on this module, so read it the
-        # same way the launch path did.
-        merge = True
-        for scene in bpy.data.scenes:
-            if hasattr(scene, 'auto_topo'):
-                merge = getattr(scene.auto_topo, "mirror_merge", True)
-                break
         try:
-            result.output_mesh = mirror_mesh_data(result.output_mesh, axis)
-            logger.info(
-                f"镜像输出：轴 {axis}，合并后顶点 "
-                f"{result.output_mesh.n_verts}，面 {result.output_mesh.n_faces}"
+            mirrored_out = symmetrize_mesh_data(
+                result.output_mesh, _mirror_axis_pending,
+                space=_mirror_space_pending,
+                matrix_world=_source_matrix,
             )
-            # The mirror leaves two coincident copies of every seam vertex.
-            # Welding them is what turns two touching shells into one surface,
-            # and it is optional because a user may want the halves separate
-            # (for a Mirror modifier, say).
-            if merge:
-                result.output_mesh = weld_mirror_seam(result.output_mesh, axis)
+            if mirrored_out is not None and mirrored_out.validate():
+                result.output_mesh = mirrored_out
+                logger.info("输出镜像完成：轴 %s，空间 %s (%s)",
+                            _mirror_axis_pending,
+                            _mirror_space_pending,
+                            "半边" if _mirror_engine_half else "全对称")
+            else:
+                logger.warning("输出镜像失败，保留原始拓扑结果")
         except Exception as e:
-            logger.error(f"镜像输出失败，改用半模结果: {e}")
-        _mirror_axis_pending = 'NONE'
+            logger.error(f"输出镜像失败，保留原始拓扑结果: {e}")
 
     # The output object is created once, before any scene is touched. Doing it
     # inside the scene loop built one duplicate per scene that carries the
@@ -530,7 +529,7 @@ class AUTOTOPO_OT_Retopologize(Operator):
     def execute(self, context):
         global _progress_step, _progress_pct, _pipeline_result, _pipeline_error
         global _input_mesh, _obj_name, _progress_last_raw, _progress_repeat
-        global _source_matrix, _poll_timer_handle, _mirror_axis_pending
+        global _source_matrix, _poll_timer_handle
 
         # Defense check: ensure a mesh object is selected
         obj = context.active_object
@@ -585,31 +584,56 @@ class AUTOTOPO_OT_Retopologize(Operator):
             props.is_processing = False
             return {'CANCELLED'}
 
-        # -- XYZ mirror: remesh one half, mirror the result --
-        # Mirroring the INPUT was measured NOT to help (15-degree parallel
-        # ratio on a UV sphere: 0.204 plain vs 0.200 mirrored), because the
-        # engine still solves the whole surface. Cutting to one half first and
-        # mirroring the OUTPUT does work: the seam falls exactly on the plane
-        # and the flow follows the cut boundary (0.466 measured, plus perfect
-        # symmetry).
+        # -- XYZ mirror, dispatched by engine design --
+        # Each engine has a declared input strategy. Upstream repos have
+        # no mirror option, and a bisected input makes AutoRemesher cap the
+        # open half into its own closed shell (measured: x in [0.099,0.594],
+        # two disconnected shells after mirroring), so every engine gets a
+        # full symmetric input. Output symmetrize repairs engine drift.
+        global _mirror_axis_pending, _mirror_space_pending, _mirror_engine_half
         mirror_axis = getattr(props, "mirror_axis", 'NONE')
-        mirror_target = props.target_face_count
+        mirror_space = getattr(props, "mirror_space", 'WORLD')
+        _mirror_axis_pending = mirror_axis
+        _mirror_space_pending = mirror_space
+        _mirror_engine_half = False
+        MIRROR_INPUT_STRATEGY = {
+            # engine_id: (input mode, reason)
+            'autoremesher': ('full', 'open half would be capped into a separate shell'),
+            'quadriflow': ('full', 'requires closed manifold input'),
+            'quadwild': ('full', 'open half yields many boundary edges'),
+        }
         if mirror_axis != 'NONE':
-            half = _bisect_to_half(_input_mesh, mirror_axis)
-            if half is None or not half.validate():
-                logger.warning(
-                    f"镜像失败：轴 {mirror_axis} 切半后没有有效几何，改用完整输入"
-                )
-                mirror_axis = 'NONE'
+            before = (_input_mesh.n_verts, _input_mesh.n_faces)
+            input_mode, reason = MIRROR_INPUT_STRATEGY.get(engine_id, ('full', 'default'))
+            if input_mode == 'half':
+                half = split_half_mesh(
+                    _input_mesh, mirror_axis,
+                    space=mirror_space, matrix_world=_source_matrix)
+                if half is not None and half.validate():
+                    _input_mesh = half
+                    _mirror_engine_half = True
+                    logger.info("镜像输入(半边)：轴 %s，空间 %s，%d/%d -> %d/%d",
+                                mirror_axis, mirror_space, before[0], before[1],
+                                _input_mesh.n_verts, _input_mesh.n_faces)
+                else:
+                    logger.warning("半边切分失败(%s)，改用完整对称输入", reason)
+                    mirrored = symmetrize_mesh_data(
+                        _input_mesh, mirror_axis,
+                        space=mirror_space, matrix_world=_source_matrix)
+                    if mirrored is not None and mirrored.validate():
+                        _input_mesh = mirrored
             else:
-                _input_mesh = half
-                # The mirror doubles the surface, so the engine only has to
-                # produce half the requested faces for a full-mesh result.
-                mirror_target = max(100, props.target_face_count // 2)
-                _mirror_axis_pending = mirror_axis
-                logger.info(
-                    f"镜像输入：轴 {mirror_axis}，半模顶点 {half.n_verts}，面 {half.n_faces}，目标 {mirror_target}"
-                )
+                mirrored = symmetrize_mesh_data(
+                    _input_mesh, mirror_axis,
+                    space=mirror_space, matrix_world=_source_matrix)
+                if mirrored is not None and mirrored.validate():
+                    _input_mesh = mirrored
+                    logger.info("镜像输入(全对称/%s)：轴 %s，空间 %s，%d/%d -> %d/%d",
+                                engine_id, mirror_axis, mirror_space,
+                                before[0], before[1],
+                                _input_mesh.n_verts, _input_mesh.n_faces)
+                else:
+                    logger.warning("镜像失败：轴 %s 对称化后没有有效几何，改用完整输入", mirror_axis)
 
         if not _input_mesh.validate():
             self.report({'ERROR'}, _to_friendly_error("无效的网格数据"))
@@ -623,7 +647,7 @@ class AUTOTOPO_OT_Retopologize(Operator):
 
         thread = threading.Thread(
             target=_run_engine_thread,
-            args=(engine_cls, _input_mesh, mirror_target, settings),
+            args=(engine_cls, _input_mesh, props.target_face_count, settings),
             daemon=True,
         )
         thread.start()
