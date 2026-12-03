@@ -1,4 +1,4 @@
-"""Logging system for AutoTopo plugin."""
+"""Logging system for the AutoTopology addon."""
 
 import logging
 import sys
@@ -14,7 +14,7 @@ if not logger.handlers:
     _handler = logging.StreamHandler(sys.stdout)
     _handler.setLevel(logging.INFO)
     _formatter = logging.Formatter(
-        "[AutoTopo] %(levelname)s: %(message)s"
+        "[AutoTopology] %(levelname)s: %(message)s"
     )
     _handler.setFormatter(_formatter)
     logger.addHandler(_handler)

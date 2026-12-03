@@ -102,10 +102,11 @@ _ENTRIES = {
     "restart Blender and try again.":
         "缺少 QuadWild 算法库：请确认插件 bin/quadwild 目录下已放入 "
         "lib_quadwild.dll 与 lib_quadpatches.dll，然后重启 Blender 重试。",
-    "External executable not found: make sure the engine is bundled or set "
-    "the correct executable path in the addon preferences, then try again.":
-        "缺少外部可执行文件：请确认对应引擎已内置或已在插件偏好设置中"
-        "填写正确的可执行文件路径，然后重试。",
+    "External executable not found: the engine binary under the addon's "
+    "bin/<engine>/ directory is missing or was moved. Reinstall the addon, "
+    "then try again.":
+        "缺少外部可执行文件：插件 bin/<engine>/ 目录下的引擎二进制缺失"
+        "或已被移动，请重新安装插件后重试。",
     "Python dependency numpy is missing: install numpy for Blender's bundled "
     "Python (or use the official Blender build) and try again.":
         "缺少 Python 依赖 numpy：请为 Blender 自带 Python 安装 numpy "
