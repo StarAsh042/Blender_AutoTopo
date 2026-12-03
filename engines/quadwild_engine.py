@@ -978,9 +978,9 @@ class QuadWildEngine(RemeshEngine):
     """
 
     id = "quadwild"
-    label = "QuadWild 高质量"
-    description = ("QuadWild (SIGGRAPH Asia 2019)：交叉场量化 + ILP 最终四边面化，"
-                   "内部四边面干净、奇点处带少量过渡三角面")
+    label = "QuadWild · 交叉场量化"
+    description = ("QuadWild (SIGGRAPH Asia 2019)：交叉场（cross field）量化后用整数线性规划"
+                   "做最终四边面化，内部四边面干净，奇点处带少量过渡三角面")
     shared_props = ("sharp_angle_threshold",)
 
     settings = (

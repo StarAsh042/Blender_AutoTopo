@@ -88,9 +88,9 @@ class AutoRemesherEngine(RemeshEngine):
     """
 
     id = "autoremesher"
-    label = "AutoRemesher 快速四边面"
-    description = ("AutoRemesher (MIT)：各向同性重网格 + 参数化 + 四边面提取，"
-                   "四边面比例极高、速度快")
+    label = "AutoRemesher · 等向重网格"
+    description = ("AutoRemesher (MIT)：各向同性重网格（isotropic remeshing）后做参数化，"
+                   "再按参数域提取四边面。四边面比例高，布线规整且各面接近等大")
     # The panel's shared sharp_angle_threshold applies here too; see the
     # convention conversion where --sharp-edge is built.
     shared_props = ("sharp_angle_threshold",)
