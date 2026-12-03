@@ -142,96 +142,194 @@ def _read_loop_normals(mesh) -> np.ndarray:
 _MIRROR_AXIS_INDEX = {"X": 0, "Y": 1, "Z": 2}
 
 
-def mirror_mesh_data(mesh_data: "MeshData", axis: str) -> "MeshData":
-    """Mirror ``mesh_data`` across the world-origin plane normal to ``axis``.
+MIRROR_SPACES = ("WORLD", "OBJECT")
 
-    Returns a new :class:`MeshData` holding the original geometry plus its
-    mirror image. Two different uses rely on this:
 
-    * Mirroring the *input* makes the snapshot symmetric but was measured NOT
-      to make the output flow axis-parallel (15-degree parallel ratio on a UV
-      sphere: 0.204 plain vs 0.200 mirrored, i.e. no change), because the
-      engine still explores the whole surface and its field is not
-      symmetry-constrained.
-    * Mirroring the *output* of a half remesh does produce both: the seam
-      lands exactly on the plane so the result is symmetric, and the flow
-      follows the cut boundary, giving 0.466 measured. That is the route
-      :func:`mirror_retopology` uses.
+def _mirror_plane_matrices(space: str, matrix_world=None):
+    """Return the pair of matrices that move geometry to the mirror plane.
 
-    Only ``vertices``, ``faces`` and ``normals`` are mirrored. ``sharp_edges``
-    indices are duplicated with an offset, and ``uvs`` / ``vertex_colors`` are
-    dropped: they are per-corner attributes whose mirroring depends on the UV
-    layout, and the retopology does not read them.
+    ``OBJECT`` leaves the geometry where it is: the local axes through the
+    object's own origin are already the mirror plane, which is what the
+    pipeline always did.
 
-    The plane is the world origin. It is not the 3D cursor, deliberately: a
-    cursor-relative plane would silently move with an unrelated bit of UI
-    state and the user could not tell from the panel which plane was used.
+    ``WORLD`` moves the geometry into world space first, so the plane sits
+    at the world origin on a world axis. A moved or rotated object then
+    mirrors about the scene origin instead of about itself.
+
+    Returns ``(to_plane, from_plane)``. Apply one, mirror, apply the other
+    to come back to local space.
     """
-    if axis not in _MIRROR_AXIS_INDEX:
-        raise ValueError(f"unknown mirror axis: {axis!r}")
-
-    idx = _MIRROR_AXIS_INDEX[axis]
-    out = MeshData()
-
-    verts = np.asarray(mesh_data.vertices, dtype=np.float64)
-    mirror = verts.copy()
-    mirror[:, idx] = -mirror[:, idx]
-    out.vertices = np.vstack([verts, mirror])
-
-    n = len(verts)
-    faces = np.asarray(mesh_data.faces, dtype=np.int64)
-    # Mirroring reverses winding: flip each face so its normal still points
-    # outward after the reflection. Without this the mirrored half shades
-    # inside-out and the engine sees inconsistent orientation.
-    out.faces = np.vstack([faces, faces[:, ::-1] + n])
-
-    normals = np.asarray(mesh_data.normals, dtype=np.float64)
-    if normals.size:
-        mirror_n = normals.copy()
-        mirror_n[:, idx] = -mirror_n[:, idx]
-        out.normals = np.vstack([normals, mirror_n])
-
-    edges = set()
-    for a, b in mesh_data.sharp_edges:
-        edges.add((min(a, b), max(a, b)))
-        ma, mb = a + n, b + n
-        edges.add((min(ma, mb), max(ma, mb)))
-    out.sharp_edges = edges
-
-    return out
+    if space not in MIRROR_SPACES:
+        raise ValueError(f"unknown mirror space: {space!r}")
+    if space == "OBJECT" or matrix_world is None:
+        identity = Matrix.Identity(4)
+        return identity, identity
+    to_plane = Matrix(matrix_world)
+    return to_plane, to_plane.inverted()
 
 
-def _bisect_to_half(mesh_data: "MeshData", axis: str) -> Optional["MeshData"]:
-    """Cut ``mesh_data`` at the plane and keep the positive half."""
-    import bmesh
+def _apply_plane_matrix(bm, matrix) -> None:
+    """Transform a bmesh, reversing faces when the matrix is a reflection.
 
-    idx = _MIRROR_AXIS_INDEX[axis]
-    me = bpy.data.meshes.new("_autotopo_half")
+    A matrix with a negative determinant mirrors the geometry, which turns
+    every face inside out. Blender reverses the faces for the same reason;
+    skipping it leaves the result shaded as if lit from inside.
+    """
+    if matrix == Matrix.Identity(4):
+        return
+    bmesh.ops.transform(bm, matrix=matrix, verts=bm.verts)
+    if matrix.determinant() < 0.0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+
+
+def _bmesh_from_mesh_data(mesh_data: "MeshData", name: str):
+    """Build a temporary bmesh from ``mesh_data``. The caller frees it."""
+    me = bpy.data.meshes.new(name)
     try:
         me.from_pydata(
             [tuple(v) for v in mesh_data.vertices], [],
-            [tuple(int(i) for i in f) for f in mesh_data.faces],
+            [tuple(int(i) for i in face) for face in mesh_data.faces],
         )
         me.update()
         bm = bmesh.new()
-        try:
-            bm.from_mesh(me)
-            normal = [0.0, 0.0, 0.0]
-            normal[idx] = 1.0
-            bmesh.ops.bisect_plane(
-                bm,
-                geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
-                dist=1e-6,
-                plane_co=(0.0, 0.0, 0.0),
-                plane_no=tuple(normal),
-                clear_inner=True,
-            )
-            bm.to_mesh(me)
-        finally:
-            bm.free()
-        return _mesh_to_mesh_data(me)
+        bm.from_mesh(me)
     finally:
         bpy.data.meshes.remove(me)
+    return bm
+
+
+def split_half_mesh(mesh_data: "MeshData", axis: str,
+                    keep_positive: bool = True, *,
+                    space: str = "OBJECT",
+                    matrix_world=None) -> "MeshData":
+    """Bisect ``mesh_data`` at the mirror plane normal to ``axis``.
+
+    Returns only one open half. AutoRemesher's own source handles open
+    boundaries (quadparameterizer.cpp / parameterizer.cpp), so unlike
+    QuadriFlow it does not need a closed manifold input. Keeping the half
+    lets the engine place edge loops on the mirror plane, so the generated
+    topology runs parallel to the mirror axis.
+
+    ``space`` picks where that plane lives; see
+    :func:`_mirror_plane_matrices`.
+    """
+    if axis not in _MIRROR_AXIS_INDEX:
+        raise ValueError(f"unknown mirror axis: {axis!r}")
+    idx = _MIRROR_AXIS_INDEX[axis]
+    to_plane, from_plane = _mirror_plane_matrices(space, matrix_world)
+    bm = _bmesh_from_mesh_data(mesh_data, "_autotopo_half")
+    try:
+        _apply_plane_matrix(bm, to_plane)
+        normal = [0.0, 0.0, 0.0]
+        normal[idx] = 1.0 if keep_positive else -1.0
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            dist=1e-6,
+            plane_co=(0.0, 0.0, 0.0),
+            plane_no=tuple(normal),
+            clear_inner=True,
+            clear_outer=False,
+        )
+        if not bm.faces:
+            raise ValueError("bisect left no geometry")
+        _apply_plane_matrix(bm, from_plane)
+        return _bmesh_to_mesh_data(bm)
+    finally:
+        bm.free()
+
+
+def symmetrize_mesh_data(mesh_data: "MeshData", axis: str, *,
+                         space: str = "OBJECT",
+                         matrix_world=None) -> "MeshData":
+    """Mirror ``mesh_data`` across the mirror plane normal to ``axis``.
+
+    Uses Blender's own bmesh.ops.symmetrize, the same operator behind
+    Edit Mode > Mesh > Symmetrize. The mesh is first bisected to the
+    positive half, then symmetrize copies that half onto the negative side.
+    This preserves face topology and winding, and never builds a seam by
+    hand, which is what previously broke the model in manual testing.
+
+    ``space`` picks where that plane lives; see
+    :func:`_mirror_plane_matrices`. The result comes back in the same
+    space as the input.
+    """
+    if axis not in _MIRROR_AXIS_INDEX:
+        raise ValueError(f"unknown mirror axis: {axis!r}")
+    idx = _MIRROR_AXIS_INDEX[axis]
+    to_plane, from_plane = _mirror_plane_matrices(space, matrix_world)
+    bm = _bmesh_from_mesh_data(mesh_data, "_autotopo_mirror")
+    try:
+        _apply_plane_matrix(bm, to_plane)
+        normal = [0.0, 0.0, 0.0]
+        normal[idx] = 1.0
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            dist=1e-6,
+            plane_co=(0.0, 0.0, 0.0),
+            plane_no=tuple(normal),
+            clear_inner=True,
+            clear_outer=False,
+        )
+        if not bm.faces:
+            raise ValueError("bisect left no geometry to mirror")
+        bmesh.ops.symmetrize(
+            bm,
+            input=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            direction=axis,
+            dist=1e-6,
+        )
+        _apply_plane_matrix(bm, from_plane)
+        return _bmesh_to_mesh_data(bm)
+    finally:
+        bm.free()
+
+
+def _bmesh_to_mesh_data(bm) -> "MeshData":
+    """Convert a bmesh to :class:`MeshData` without collapsing quads.
+
+    ``_mesh_to_mesh_data`` goes through ``calc_loop_triangles``, which is the
+    right thing for a bpy.types.Mesh but destroys the quad topology the
+    engines produce. Symmetrize runs on a bmesh, so read faces straight
+    off it and keep quads as quads.
+    """
+    from ..utils.math_utils import compute_vertex_normals
+
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+
+    out = MeshData()
+    out.vertices = np.array([tuple(v.co) for v in bm.verts], dtype=np.float64)
+
+    quad_faces = []
+    tri_faces = []
+    for f in bm.faces:
+        idx = tuple(v.index for v in f.verts)
+        if len(idx) == 4:
+            quad_faces.append(idx)
+        elif len(idx) == 3:
+            tri_faces.append(idx)
+        elif len(idx) > 4:
+            for j in range(1, len(idx) - 1):
+                tri_faces.append((idx[0], idx[j], idx[j + 1]))
+
+    all_faces = quad_faces + tri_faces
+    out.faces = np.empty(len(all_faces), dtype=object)
+    for i, face in enumerate(all_faces):
+        out.faces[i] = face
+    out._quad_faces = quad_faces
+    out._tri_faces = tri_faces
+
+    tri_for_normals = []
+    for f in quad_faces:
+        tri_for_normals.append((f[0], f[1], f[2]))
+        tri_for_normals.append((f[0], f[2], f[3]))
+    tri_for_normals.extend(tri_faces)
+    if tri_for_normals:
+        out.normals = compute_vertex_normals(
+            out.vertices, np.array(tri_for_normals, dtype=np.int64))
+    return out
 
 
 def _mesh_to_mesh_data(me) -> "MeshData":
@@ -242,74 +340,6 @@ def _mesh_to_mesh_data(me) -> "MeshData":
     tris = np.array(
         [tuple(t.vertices) for t in me.loop_triangles], dtype=np.int64)
     out.faces = tris.reshape(-1, 3)
-    return out
-
-
-def seam_vertices(mesh_data: "MeshData", axis: str, tol: float = 1e-6):
-    """Indices of vertices lying on the mirror plane, for a weld pass."""
-    idx = _MIRROR_AXIS_INDEX[axis]
-    return np.where(np.abs(mesh_data.vertices[:, idx]) <= tol)[0]
-
-
-
-
-
-def weld_mirror_seam(mesh_data: "MeshData", axis: str, tol: float = 1e-5) -> "MeshData":
-    """Merge the duplicate vertices :func:`mirror_mesh_data` leaves on the seam.
-
-    The mirror duplicates every vertex, so the ones that sat exactly on the
-    plane end up as two coincident copies. Left alone the two halves form two
-    separate shells that touch but do not share topology, which shows up as a
-    visible seam and breaks any later edge-loop or subdivision work.
-
-    Only vertices within ``tol`` of the plane are candidates, so interior pairs
-    that happen to coincide are not welded by accident.
-    """
-    idx = _MIRROR_AXIS_INDEX[axis]
-    verts = mesh_data.vertices
-    if verts.size == 0:
-        return mesh_data
-
-    on_plane = np.where(np.abs(verts[:, idx]) <= tol)[0]
-    if on_plane.size < 2:
-        return mesh_data
-
-    # Group the on-plane vertices by full position, keeping the first seen.
-    keys = {}
-    remap = np.arange(len(verts), dtype=np.int64)
-    for i in on_plane:
-        key = tuple(np.round(verts[i], 6))
-        first = keys.get(key)
-        if first is None:
-            keys[key] = int(i)
-        else:
-            remap[i] = first
-
-    merged_count = int((remap != np.arange(len(verts))).sum())
-    if merged_count == 0:
-        return mesh_data
-
-    faces = remap[mesh_data.faces]
-    # A face with two corners on the same vertex collapses; drop it rather than
-    # emitting a degenerate face, which Blender would reject.
-    keep = np.array([len(set(row.tolist())) == row.size for row in faces])
-
-    # Compact: drop the vertices nothing references any more.
-    used = np.unique(faces[keep]) if keep.any() else np.array([], dtype=np.int64)
-    new_index = np.full(len(verts), -1, dtype=np.int64)
-    new_index[used] = np.arange(len(used), dtype=np.int64)
-
-    out = MeshData()
-    out.vertices = (verts[used] if used.size
-                    else np.zeros((0, 3), dtype=np.float64))
-    out.faces = (new_index[faces[keep]] if keep.any()
-                 else np.zeros((0, 3), dtype=np.int64))
-    if mesh_data.normals is not None and len(mesh_data.normals) == len(verts):
-        out.normals = mesh_data.normals[used] if used.size else None
-    logger.info(
-        f"接缝焊接：轴 {axis}，合并 {merged_count} 个顶点，"
-        f"丢弃 {int((~keep).sum())} 个退化面"
-    )
     return out
 
 
@@ -552,5 +582,3 @@ def obj_to_mesh_data(filepath: str) -> MeshData:
         result.normals = compute_vertex_normals(vertices, tri_arr)
 
     return result
-
-

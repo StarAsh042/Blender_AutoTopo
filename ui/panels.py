@@ -99,8 +99,7 @@ class AUTOTOPO_PT_MainPanel(Panel):
         box.label(text=t("Mirror"), icon='MOD_MIRROR')
         box.prop(props, "mirror_axis", text="")
         if props.mirror_axis != 'NONE':
-            box.prop(props, "mirror_merge")
-            box.label(text=t("Plane: world origin"), icon='INFO')
+            box.prop(props, "mirror_space")
 
         # === Engine-specific settings (basic + collapsible advanced) ===
         self._draw_engine_settings(layout, props, engine_cls)

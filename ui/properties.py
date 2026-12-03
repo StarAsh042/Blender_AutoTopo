@@ -70,28 +70,34 @@ class AutoTopoProperties(PropertyGroup):
 
     # === XYZ 镜像（第 1 项） ===
 
-    # 镜像面固定为世界原点，不是 3D 光标。文档与面板提示都写死这一点，
-    # 避免用户以为它会跟随游标。
     mirror_axis: EnumProperty(
         name="Mirror Axis",
-        description="Cut the mesh at this world-origin plane, remesh only "
-                    "one half and mirror the result, so the seam lands on the "
-                    "plane and the generated topology runs parallel to the "
-                    "mirror axis",
+        description="Cut the mesh at the mirror plane, remesh only one half "
+                    "and mirror the result, so the seam lands on the plane and "
+                    "the generated topology runs parallel to the mirror axis",
         items=[
             ('NONE', "Off", "No mirroring"),
-            ('X', "X", "Mirror across the YZ plane at the world origin"),
-            ('Y', "Y", "Mirror across the XZ plane at the world origin"),
-            ('Z', "Z", "Mirror across the XY plane at the world origin"),
+            ('X', "X", "Mirror across the YZ plane"),
+            ('Y', "Y", "Mirror across the XZ plane"),
+            ('Z', "Z", "Mirror across the XY plane"),
         ],
         default='NONE',
     )
 
-    mirror_merge: BoolProperty(
-        name="Merge At Seam",
-        description="Weld vertices that land on the mirror plane after "
-                    "retopology, so the two halves form one continuous surface",
-        default=True,
+    mirror_space: EnumProperty(
+        name="Mirror Space",
+        description="Where the mirror plane lives. World uses the scene "
+                    "origin on a world axis, so a moved or rotated object "
+                    "mirrors about the scene center. Object uses the object's "
+                    "own origin on its local axis, so the plane follows the "
+                    "object",
+        items=[
+            ('WORLD', "World",
+             "Plane at the world origin on a world axis"),
+            ('OBJECT', "Object",
+             "Plane at the object origin on a local axis"),
+        ],
+        default='WORLD',
     )
 
     # === 内部状态（只读展示，不暴露给用户编辑） ===

@@ -82,7 +82,7 @@ RNA_ONLY = {
     "is_processing",
     "last_result_info",
     "mirror_axis",
-    "mirror_merge",
+    "mirror_space",
     "progress",
     "sharp_angle_threshold",
     "status_message",

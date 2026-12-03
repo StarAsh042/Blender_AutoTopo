@@ -41,16 +41,19 @@ _ENTRIES = {
     "Y": "Y",
     "Z": "Z",
     "No mirroring": "不镜像",
-    "Mirror across the YZ plane at the world origin": "沿 YZ 平面镜像（世界原点）",
-    "Mirror across the XZ plane at the world origin": "沿 XZ 平面镜像（世界原点）",
-    "Mirror across the XY plane at the world origin": "沿 XY 平面镜像（世界原点）",
-    "Cut the mesh at this world-origin plane, remesh only one half and mirror the result, so the seam lands on the plane and the generated topology runs parallel to the mirror axis":
-        "按该世界原点平面切半，只对一半做重拓扑再镜像结果，使接缝落在镜像面上、生成的布线沿镜像轴平行",
-    "Weld vertices that land on the mirror plane after retopology, so the two halves form one continuous surface":
-        "拓扑后焊接落在镜像面上的顶点，让两半连成一张连续的表面",
+    "Mirror across the YZ plane": "沿 YZ 平面镜像",
+    "Mirror across the XZ plane": "沿 XZ 平面镜像",
+    "Mirror across the XY plane": "沿 XY 平面镜像",
+    "Cut the mesh at the mirror plane, remesh only one half and mirror the result, so the seam lands on the plane and the generated topology runs parallel to the mirror axis":
+        "按镜像面切半，只对一半做重拓扑再镜像结果，使接缝落在镜像面上、生成的布线沿镜像轴平行",
     "Mirror Axis": "镜像轴",
-    "Merge At Seam": "接缝焊接",
-    "Plane: world origin": "镜像面：世界原点",
+    "Mirror Space": "镜像空间",
+    "World": "世界",
+    "Object": "物体",
+    "Plane at the world origin on a world axis": "镜像面在世界原点、沿世界轴",
+    "Plane at the object origin on a local axis": "镜像面在物体原点、沿物体局部轴",
+    "Where the mirror plane lives. World uses the scene origin on a world axis, so a moved or rotated object mirrors about the scene center. Object uses the object's own origin on its local axis, so the plane follows the object":
+        "镜像面所在的空间。世界用场景原点与世界轴，物体有位移或旋转时仍按场景中心镜像；物体用物体自身原点与局部轴，镜像面跟着物体走",
     "Step: {step}": "步骤: {step}",
     "Cancel": "取消",
     "Engine": "算法引擎",
