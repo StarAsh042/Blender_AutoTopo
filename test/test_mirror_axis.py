@@ -52,13 +52,13 @@ def _symmetric(mesh_data, axis_idx):
 def _run():
     import numpy as np
     import bpy
-    import Blender_AutoTopo
-    from Blender_AutoTopo.utils.mesh_io import (
+    import Blender_AutoTopology
+    from Blender_AutoTopology.utils.mesh_io import (
         MeshData, _bisect_to_half, blender_to_mesh_data, mirror_mesh_data,
         seam_vertices)
-    from Blender_AutoTopo.engines.base import get_engine
+    from Blender_AutoTopology.engines.base import get_engine
 
-    Blender_AutoTopo.register()
+    Blender_AutoTopology.register()
     print("=== mirror axis test ===")
 
     # -- geometry of the mirror itself --
@@ -129,7 +129,7 @@ def _run():
         assert sym > 0.99, "mirrored output must be symmetric: %.3f" % sym
 
     # -- seam welding must join the two halves into one surface --
-    from Blender_AutoTopo.utils.mesh_io import weld_mirror_seam
+    from Blender_AutoTopology.utils.mesh_io import weld_mirror_seam
     if eng_cls.is_available():
         unmerged = mirror_mesh_data(r_half.output_mesh, "X")
         welded = weld_mirror_seam(unmerged, "X")
@@ -156,7 +156,7 @@ def _run():
     assert props.mirror_merge is True
     print("defaults: axis = %s, merge = %s" % (props.mirror_axis, props.mirror_merge))
 
-    Blender_AutoTopo.unregister()
+    Blender_AutoTopology.unregister()
     print("=== MIRROR AXIS TEST PASSED ===")
 
 

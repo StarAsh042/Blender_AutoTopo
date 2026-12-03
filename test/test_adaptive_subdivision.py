@@ -24,7 +24,7 @@ import numpy as np  # noqa: E402
 
 import _pkgload  # noqa: E402
 
-# The addon package is ``Blender_AutoTopo`` (project root); load only the
+# The addon package is ``Blender_AutoTopology`` (project root); load only the
 # numpy-only submodules so no bpy is required.
 _pkgload.load_module("utils/logger.py")
 subd = _pkgload.load_module("engines/adaptive_subdivision.py")

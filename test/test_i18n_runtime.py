@@ -25,13 +25,13 @@ for _p in (_TEST_DIR, _PACKAGE_PARENT):
 
 BLENDER_TEST = True
 
-MODULE = "Blender_AutoTopo"
+MODULE = "Blender_AutoTopology"
 
 
 def _run():
     import bpy
 
-    from Blender_AutoTopo.ui.i18n import (
+    from Blender_AutoTopology.ui.i18n import (
         register_translations,
         t,
         unregister_translations,

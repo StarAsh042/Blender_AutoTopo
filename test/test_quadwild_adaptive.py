@@ -36,8 +36,8 @@ def _run():
     import bpy
     import numpy as np
 
-    from Blender_AutoTopo.utils.mesh_io import blender_to_mesh_data
-    from Blender_AutoTopo.engines.quadwild_engine import run_quadwild
+    from Blender_AutoTopology.utils.mesh_io import blender_to_mesh_data
+    from Blender_AutoTopology.engines.quadwild_engine import run_quadwild
 
     print("=== QuadWild adaptive density test ===")
 

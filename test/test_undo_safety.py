@@ -26,11 +26,11 @@ BLENDER_TEST = True
 def _run():
     import inspect
     import bpy
-    import Blender_AutoTopo
-    from Blender_AutoTopo.ui import operators as ops
-    from Blender_AutoTopo.ui.operators import _push_undo_checkpoint
+    import Blender_AutoTopology
+    from Blender_AutoTopology.ui import operators as ops
+    from Blender_AutoTopology.ui.operators import _push_undo_checkpoint
 
-    Blender_AutoTopo.register()
+    Blender_AutoTopology.register()
     print("=== undo safety test ===")
 
     # undo_push must be a no-op, not a crash, when undo is unavailable.
@@ -108,7 +108,7 @@ def _run():
     assert "select_all(" not in sel, "selection must use the data API"
     print("handler creates once, selects without an operator")
 
-    Blender_AutoTopo.unregister()
+    Blender_AutoTopology.unregister()
     print("=== UNDO SAFETY TEST PASSED ===")
 
 

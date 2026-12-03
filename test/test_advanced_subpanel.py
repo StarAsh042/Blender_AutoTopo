@@ -13,11 +13,11 @@ BLENDER_TEST = True
 
 def _run():
     import bpy
-    import Blender_AutoTopo
-    from Blender_AutoTopo.engines.base import get_engine
-    from Blender_AutoTopo.ui.panels import AUTOTOPO_PT_MainPanel
+    import Blender_AutoTopology
+    from Blender_AutoTopology.engines.base import get_engine
+    from Blender_AutoTopology.ui.panels import AUTOTOPO_PT_MainPanel
 
-    Blender_AutoTopo.register()
+    Blender_AutoTopology.register()
     print("=== advanced subpanel test ===")
 
     props = bpy.context.scene.auto_topo
@@ -35,7 +35,7 @@ def _run():
     assert "default_closed=True" in src, "advanced subpanel must default to closed"
     print("layout.panel(default_closed=True) present")
 
-    Blender_AutoTopo.unregister()
+    Blender_AutoTopology.unregister()
     print("=== ADVANCED SUBPANEL TEST PASSED ===")
 
 

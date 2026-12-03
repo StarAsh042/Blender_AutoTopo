@@ -53,9 +53,9 @@ def _run():
     import addon_utils
 
     # Load the addon the way an installed user has it.
-    addon_utils.enable("Blender_AutoTopo", default_set=False, handle_error=None)
-    ops_mod = sys.modules["Blender_AutoTopo.ui.operators"]
-    mesh_io = sys.modules["Blender_AutoTopo.utils.mesh_io"]
+    addon_utils.enable("Blender_AutoTopology", default_set=False, handle_error=None)
+    ops_mod = sys.modules["Blender_AutoTopology.ui.operators"]
+    mesh_io = sys.modules["Blender_AutoTopology.utils.mesh_io"]
 
     # A source quad with a non-identity transform.
     src_mesh = bpy.data.meshes.new("_transform_src_mesh")
