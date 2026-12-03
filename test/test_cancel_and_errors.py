@@ -60,7 +60,7 @@ def _timer_registered(func):
 
 # ── (b) poll / execute with no mesh ──
 def subtest_poll_without_mesh(bpy):
-    from Blender_AutoTopo.ui.operators import AUTOTOPO_OT_Retopologize
+    from Blender_AutoTopology.ui.operators import AUTOTOPO_OT_Retopologize
 
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete()
@@ -85,8 +85,8 @@ def subtest_poll_without_mesh(bpy):
 
 # ── (c) error-message mapping + engine-level missing-lib graceful failure ──
 def subtest_error_mapping(bpy):
-    from Blender_AutoTopo.ui.operators import _to_friendly_error
-    from Blender_AutoTopo.ui.i18n import t
+    from Blender_AutoTopology.ui.operators import _to_friendly_error
+    from Blender_AutoTopology.ui.i18n import t
 
     # The raw strings mirror engine-internal exceptions and stay Chinese
     # (they are not translated); the expected messages go through t() so
@@ -124,9 +124,9 @@ def subtest_error_mapping(bpy):
 def subtest_missing_lib_graceful(bpy):
     import unittest.mock as mock
 
-    from Blender_AutoTopo.engines.base import get_engine
-    from Blender_AutoTopo.ui.operators import _to_friendly_error
-    from Blender_AutoTopo.utils.mesh_io import blender_to_mesh_data
+    from Blender_AutoTopology.engines.base import get_engine
+    from Blender_AutoTopology.ui.operators import _to_friendly_error
+    from Blender_AutoTopology.utils.mesh_io import blender_to_mesh_data
 
     qw = get_engine("quadwild")
     mesh = blender_to_mesh_data(_make_cube(bpy))
@@ -134,7 +134,7 @@ def subtest_missing_lib_graceful(bpy):
     # Simulate the shipped native libraries being absent without touching
     # bin/ on disk.
     with mock.patch(
-        "Blender_AutoTopo.engines.quadwild_engine.is_quadwild_available",
+        "Blender_AutoTopology.engines.quadwild_engine.is_quadwild_available",
         return_value=False,
     ):
         res = qw.run(
@@ -150,9 +150,9 @@ def subtest_missing_lib_graceful(bpy):
 
 # ── (d) empty / invalid engine output ──
 def subtest_empty_output(bpy):
-    from Blender_AutoTopo.engines.evaluation import RetopoResult
-    from Blender_AutoTopo.ui import operators as ops_mod
-    from Blender_AutoTopo.ui.i18n import t
+    from Blender_AutoTopology.engines.evaluation import RetopoResult
+    from Blender_AutoTopology.ui import operators as ops_mod
+    from Blender_AutoTopology.ui.i18n import t
 
     props = bpy.context.scene.auto_topo
     props.is_processing = True
@@ -182,8 +182,8 @@ def subtest_empty_output(bpy):
 
 # ── (a) cancel after start ──
 def subtest_cancel(bpy):
-    from Blender_AutoTopo.ui import operators as ops_mod
-    from Blender_AutoTopo.ui.i18n import t
+    from Blender_AutoTopology.ui import operators as ops_mod
+    from Blender_AutoTopology.ui.i18n import t
 
     props = bpy.context.scene.auto_topo
     _make_cube(bpy)
@@ -209,7 +209,7 @@ def subtest_cancel(bpy):
 
 # ── (e) unregister guard + no residual timer ──
 def subtest_unregister_guard(bpy, mod):
-    from Blender_AutoTopo.ui import operators as ops_mod
+    from Blender_AutoTopology.ui import operators as ops_mod
 
     props = bpy.context.scene.auto_topo
 
@@ -244,7 +244,7 @@ def _run():
 
     import bpy
 
-    mod = importlib.import_module("Blender_AutoTopo")
+    mod = importlib.import_module("Blender_AutoTopology")
     mod.register()
     print("=== cancel / error-branch test ===")
     try:

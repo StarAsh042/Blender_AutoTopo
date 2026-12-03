@@ -2,8 +2,7 @@
 
 The retopologize operator is engine-agnostic: it looks the selected
 engine up in the registry, builds a ``settings`` dict from the engine's
-declared :class:`SettingSpec` keys (plus the shared ``sharp_angle_threshold``
-and, for CLI engines, an ``exe_path`` read from the addon preferences),
+declared :class:`SettingSpec` keys (plus the shared ``sharp_angle_threshold``),
 then runs the engine on a background worker thread.
 """
 
@@ -240,30 +239,6 @@ def _to_friendly_error(err) -> str:
     return t("Processing failed: {summary} (see the log for details)",
              summary=summary)
 
-
-def _resolve_exe_path(engine_id: str, context) -> str:
-    """Read the optional manual executable path for a CLI engine.
-
-    The operator runs on the main thread, so it may safely touch
-    ``bpy.context.preferences``. Returns an absolute path or ``""``.
-    """
-    try:
-        addon = context.preferences.addons.get("Blender_AutoTopo")
-        prefs = getattr(addon, "preferences", None) if addon else None
-        if prefs is None:
-            return ""
-        if engine_id == "autoremesher":
-            path = getattr(prefs, "autoremesher_path", "") or ""
-        elif engine_id == "quadriflow":
-            path = getattr(prefs, "quadriflow_path", "") or ""
-        else:
-            path = ""
-        path = (path or "").strip()
-        if path and os.path.isfile(path):
-            return path
-    except Exception:
-        pass
-    return ""
 
 
 def _stop_poll_timer():
@@ -592,10 +567,6 @@ class AUTOTOPO_OT_Retopologize(Operator):
             settings[spec.key] = getattr(props, spec.key, spec.default)
         # Shared sharp-angle control (interior-dihedral convention).
         settings["sharp_angle_threshold"] = props.sharp_angle_threshold
-        # Optional manual executable override for CLI engines.
-        exe_path = _resolve_exe_path(engine_id, context)
-        if exe_path:
-            settings["exe_path"] = exe_path
 
         # Mark processing BEFORE extraction so the panel shows the
         # cancellable wait state while the main thread reads the mesh.

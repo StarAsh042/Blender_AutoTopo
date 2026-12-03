@@ -18,10 +18,10 @@ BLENDER_TEST = True
 
 def _run():
     import bpy
-    import Blender_AutoTopo
-    from Blender_AutoTopo.ui import operators as ops
+    import Blender_AutoTopology
+    from Blender_AutoTopology.ui import operators as ops
 
-    Blender_AutoTopo.register()
+    Blender_AutoTopology.register()
     print("=== source lock test ===")
 
     bpy.ops.mesh.primitive_cube_add()
@@ -54,7 +54,7 @@ def _run():
     assert not obj.hide_select and not obj.hide_get()
     print("cycles converge to unlocked")
 
-    Blender_AutoTopo.unregister()
+    Blender_AutoTopology.unregister()
     print("=== SOURCE LOCK TEST PASSED ===")
 
 

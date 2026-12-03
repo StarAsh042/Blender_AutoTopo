@@ -34,10 +34,10 @@ def _run():
 
     import bpy
     import importlib
-    from Blender_AutoTopo.ui.i18n import t
+    from Blender_AutoTopology.ui.i18n import t
 
     # ── 1. Register the addon ──
-    mod = importlib.import_module('Blender_AutoTopo')
+    mod = importlib.import_module('Blender_AutoTopology')
     mod.register()
     print("=== addon registered ===")
     assert hasattr(bpy.types.Scene, 'auto_topo')
@@ -57,14 +57,14 @@ def _run():
         return obj
 
     # ── 2. engine registry validation ──
-    from Blender_AutoTopo.engines.base import get_engine
+    from Blender_AutoTopology.engines.base import get_engine
     assert get_engine('does_not_exist') is None, "unknown engine lookup"
     for eid in ('quadwild', 'autoremesher', 'quadriflow'):
         assert get_engine(eid) is not None, f"{eid} not registered"
     print("=== engine registry validation OK ===")
 
     # ── 3. QuadWild path (thread + manual polling) ──
-    import Blender_AutoTopo.ui.operators as ops_mod
+    import Blender_AutoTopology.ui.operators as ops_mod
 
     obj = make_test_cube()
     props.engine = 'quadwild'

@@ -35,7 +35,7 @@ import numpy as np
 import pytest
 
 # 项目根本身是插件包（含 import bpy 的 __init__.py），pytest 会把它收集为
-# <Package Blender_AutoTopo> 并在 setup 时导入。按仓库约定（见
+# <Package Blender_AutoTopology> 并在 setup 时导入。按仓库约定（见
 # test/test_package_artifact.py），先用 _pkgload 把包桩进 sys.modules，
 # 使该导入成为空操作——否则纯 Python 环境下会因缺 bpy 而 CollectError。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -130,7 +130,7 @@ def _bind(dll_path):
     """
     import ctypes
 
-    from Blender_AutoTopo.utils import native
+    from Blender_AutoTopology.utils import native
 
     lib = ctypes.CDLL(dll_path)
     native._configure(lib)

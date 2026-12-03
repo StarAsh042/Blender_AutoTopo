@@ -1,17 +1,17 @@
 """Pytest bootstrap for the Blender AutoTopo test suite.
 
 Why this file lives in ``test/`` and not at the project root: the
-project root *is* the ``Blender_AutoTopo`` package (it has an
+project root *is* the ``Blender_AutoTopology`` package (it has an
 ``__init__.py`` that does ``import bpy`` at module scope). A
 ``conftest.py`` at the root would be imported by pytest as
-``Blender_AutoTopo.conftest``, which executes that ``__init__`` and
+``Blender_AutoTopology.conftest``, which executes that ``__init__`` and
 crashes outside Blender. ``test/`` has no ``__init__.py``, so this
 conftest is imported as a plain top-level module.
 
 Responsibilities:
 
 * Inject the **parent** of the package directory into ``sys.path`` so
-  ``import Blender_AutoTopo`` resolves (the addon is the package).
+  ``import Blender_AutoTopology`` resolves (the addon is the package).
 * Tag ``BLENDER_TEST`` / ``SLOW_TEST`` modules with the matching markers
   and skip the bpy-dependent ones when ``bpy`` is unavailable.
 """
@@ -24,7 +24,7 @@ import warnings
 
 import pytest
 
-_HERE = os.path.dirname(os.path.abspath(__file__))            # .../Blender_AutoTopo/test
+_HERE = os.path.dirname(os.path.abspath(__file__))            # .../Blender_AutoTopology/test
 _PACKAGE_PARENT = os.path.dirname(os.path.dirname(_HERE))     # .../BlenderPlugin
 
 if _PACKAGE_PARENT not in sys.path:

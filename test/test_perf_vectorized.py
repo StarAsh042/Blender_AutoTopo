@@ -37,11 +37,11 @@ def _run():
 
     import numpy as np
 
-    from Blender_AutoTopo.utils.math_utils import compute_dihedral_angles
-    from Blender_AutoTopo.engines.evaluation import (
+    from Blender_AutoTopology.utils.math_utils import compute_dihedral_angles
+    from Blender_AutoTopology.engines.evaluation import (
         compute_silhouette_error, get_silhouette_points,
     )
-    from Blender_AutoTopo.utils.mesh_io import MeshData
+    from Blender_AutoTopology.utils.mesh_io import MeshData
 
     # Dense grid mesh ~ 600k triangles (548x548 quads -> 600608 tris)
     n = 549

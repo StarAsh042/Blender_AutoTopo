@@ -129,24 +129,8 @@ _ENTRIES = {
         "请改用其他引擎、降低目标面数或先精简网格后重试（详细信息见日志）。",
 
     # ── Preferences (slice 3) ──
-    "AutoRemesher Executable": "AutoRemesher 可执行文件",
-    "Optional: absolute path to the AutoRemesher executable. The path is "
-    "honored only when it lies inside the addon's bin/autoremesher/ directory "
-    "and passes integrity verification; any other path is ignored and the "
-    "bundled binary is used.":
-        "可选：AutoRemesher 可执行文件的绝对路径。仅当该路径位于插件内置的 "
-        "bin/autoremesher/ 目录内且通过完整性校验时才会被采用；其他路径"
-        "一律忽略并使用内置二进制。",
-    "QuadriFlow Executable": "QuadriFlow 可执行文件",
-    "Optional: absolute path to the QuadriFlow executable. The path is "
-    "honored only when it lies inside the addon's bin/quadriflow/ directory "
-    "and passes integrity verification; any other path is ignored and the "
-    "bundled binary is used.":
-        "可选：QuadriFlow 可执行文件的绝对路径。仅当该路径位于插件内置的 "
-        "bin/quadriflow/ 目录内且通过完整性校验时才会被采用；其他路径"
-        "一律忽略并使用内置二进制。",
-    "External engine paths (optional; only bin/<engine>/ is trusted)":
-        "外部引擎路径（可选；仅内置目录 bin/<engine>/ 受信任）",
+    "Engines use the bundled binaries under bin/<engine>/.":
+        "引擎使用 bin/<engine>/ 目录中内置的二进制程序。",
 
     # ── Shared properties ──
     "Retopology algorithm engine": "拓扑重建算法引擎",

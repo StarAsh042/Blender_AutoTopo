@@ -22,7 +22,7 @@ BLENDER_TEST = True
 
 def _run():
     import numpy as np
-    from Blender_AutoTopo.utils.mesh_io import MeshData, mesh_data_to_blender
+    from Blender_AutoTopology.utils.mesh_io import MeshData, mesh_data_to_blender
 
     # Tilted on purpose: a quad in the XY plane has geometric normal +Z, so
     # reading back +Z would mean the custom normals were dropped. Only the

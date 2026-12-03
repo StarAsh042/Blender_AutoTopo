@@ -64,8 +64,8 @@ def run_engine_case(engine_id):
     """Run one backend on the shared input and assert its contract."""
     import bpy
 
-    from Blender_AutoTopo.engines.base import get_engine
-    from Blender_AutoTopo.utils.mesh_io import blender_to_mesh_data
+    from Blender_AutoTopology.engines.base import get_engine
+    from Blender_AutoTopology.utils.mesh_io import blender_to_mesh_data
 
     engine_cls = get_engine(engine_id)
     assert engine_cls is not None, f"{engine_id} not registered"
@@ -112,11 +112,11 @@ def _run():
     """Direct ``--python`` entry point: register and sweep the matrix."""
     import importlib
 
-    mod = importlib.import_module("Blender_AutoTopo")
+    mod = importlib.import_module("Blender_AutoTopology")
     mod.register()
     print("=== engine dispatch matrix ===")
     try:
-        from Blender_AutoTopo.engines.base import list_engines
+        from Blender_AutoTopology.engines.base import list_engines
 
         ids = [e.id for e in list_engines()]
         print("registered engines:", ids)
@@ -143,7 +143,7 @@ if _pytest is not None:
         _pytest.importorskip("bpy", reason="requires Blender background mode")
         import importlib
 
-        mod = importlib.import_module("Blender_AutoTopo")
+        mod = importlib.import_module("Blender_AutoTopology")
         mod.register()
         try:
             run_engine_case(engine_id)

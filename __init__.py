@@ -183,6 +183,16 @@ def unregister():
     from .ui.i18n import unregister_translations
     unregister_translations(__name__)
 
+    # Hot reload: Blender's addon_utils.enable only importlib.reload()s the
+    # top-level __init__.py, leaving submodules cached in sys.modules with
+    # their old code. Drop every submodule here so the next register()
+    # imports them fresh from disk. Keep the top-level module itself:
+    # addon_utils needs it to find unregister() and to reload it.
+    import sys
+    prefix = __name__ + "."
+    for name in [n for n in list(sys.modules) if n.startswith(prefix)]:
+        del sys.modules[name]
+
 
 if __name__ == "__main__":
     register()
