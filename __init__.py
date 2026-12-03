@@ -10,7 +10,7 @@ Core Design Principle: Silhouette fidelity > quad purity.
 bl_info = {
     "name": "AutoTopology",
     "author": "AutoTopology Team",
-    "version": (2, 4, 0),
+    "version": (2, 4, 1),
     "blender": (4, 5, 0),
     "location": "View3D > Sidebar > AutoTopology",
     "description": "Automatic retopology with silhouette preservation",

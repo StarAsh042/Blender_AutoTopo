@@ -5,7 +5,7 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [2.4.1] - 未发布
+## [2.4.1] - 2026-12-04
 
 收敛命名、修正镜像面语义、把引擎名换成算法流派描述，并保住引擎输出的四边形拓扑。
 
