@@ -38,7 +38,7 @@ def _run():
     import tempfile
     import unittest.mock as mock
 
-    from Blender_AutoTopo.engines.quadwild_engine import (
+    from Blender_AutoTopology.engines.quadwild_engine import (
         release_native_libs, _bin_dir, _lib_filenames, _load_native_lib,
         is_quadwild_available,
     )
@@ -65,7 +65,7 @@ def _run():
     # not the integrity gate (covered by utils/integrity tests), so verify is
     # stubbed to keep the lock test independent of the shipped manifest.
     patcher = mock.patch(
-        "Blender_AutoTopo.utils.integrity.verify_file", return_value=True)
+        "Blender_AutoTopology.utils.integrity.verify_file", return_value=True)
     patcher.start()
     try:
         # 1. Load the temp copies like the engine does

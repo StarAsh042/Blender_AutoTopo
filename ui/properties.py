@@ -60,12 +60,48 @@ class AutoTopoProperties(PropertyGroup):
     sharp_angle_threshold: FloatProperty(
         name="Sharp Edge Angle",
         description="Edges whose interior dihedral angle is below this value "
-                    "are treated as sharp (flat = 180, right angle = 90; larger "
-                    "values preserve more sharp edges). Unit: degrees",
-        default=90.0,
+                    "are treated as sharp (flat = 180, right angle = 90). Lower "
+                    "values mark only the sharpest edges; AutoRemesher and "
+                    "QuadWild convert this to the normal-deviation convention "
+                    "they expect. Unit: degrees",
+        # 145 interior == ~35 degrees between face normals, the threshold the
+        # QRemeshify reference ships for its Suzanne preset.
+        default=145.0,
         min=10.0,
         max=180.0,
         precision=1,
+    )
+
+    # === XYZ 镜像（第 1 项） ===
+
+    mirror_axis: EnumProperty(
+        name="Mirror Axis",
+        description="Cut the mesh at the mirror plane, remesh only one half "
+                    "and mirror the result, so the seam lands on the plane and "
+                    "the generated topology runs parallel to the mirror axis",
+        items=[
+            ('NONE', "Off", "No mirroring"),
+            ('X', "X", "Mirror across the YZ plane"),
+            ('Y', "Y", "Mirror across the XZ plane"),
+            ('Z', "Z", "Mirror across the XY plane"),
+        ],
+        default='NONE',
+    )
+
+    mirror_space: EnumProperty(
+        name="Mirror Space",
+        description="Where the mirror plane lives. World uses the scene "
+                    "origin on a world axis, so a moved or rotated object "
+                    "mirrors about the scene center. Object uses the object's "
+                    "own origin on its local axis, so the plane follows the "
+                    "object",
+        items=[
+            ('WORLD', "World",
+             "Plane at the world origin on a world axis"),
+            ('OBJECT', "Object",
+             "Plane at the object origin on a local axis"),
+        ],
+        default='WORLD',
     )
 
     # === 内部状态（只读展示，不暴露给用户编辑） ===
@@ -202,9 +238,9 @@ class AutoTopoProperties(PropertyGroup):
         description="Smooth normals below this angle; 0 disables smoothing "
                     "(default 0)")
     ar_adaptivity: FloatProperty(
-        name="Adaptive Density", default=1.0, min=0.0, max=1.0, precision=2,
+        name="Adaptive Density", default=0.5, min=0.0, max=1.0, precision=2,
         description="Distribute faces by curvature: 1 = fully adaptive, 0 = uniform "
-                    "(default 1.0)")
+                    "(default 0.5)")
     ar_anisotropy: FloatProperty(
         name="Anisotropic Stretch", default=1.0, min=0.0, max=1.0, precision=2,
         description="Stretch quads along the curvature direction: 1 = allow "

@@ -1,6 +1,6 @@
 """Verify a packaged addon zip against the integrity manifest it ships.
 
-``scripts/package_addon.py`` copies ``bin/`` into ``dist/Blender_AutoTopo-<ver>.zip``
+``scripts/package_addon.py`` copies ``bin/`` into ``dist/Blender_AutoTopology-<ver>.zip``
 together with ``bin/integrity.json``. Until now nothing re-checked that the
 copied binaries still matched that manifest: a stale manifest, a partially
 updated ``bin/``, or a packaging step that rewrote a binary would ship a zip
@@ -15,7 +15,7 @@ runs.
 
 Usage::
 
-    python tools/verify_zip_integrity.py dist/Blender_AutoTopo-<ver>.zip
+    python tools/verify_zip_integrity.py dist/Blender_AutoTopology-<ver>.zip
     python tools/verify_zip_integrity.py --self-test
 
 ``--self-test`` builds a throwaway zip in a temp directory, proves a clean
@@ -33,7 +33,7 @@ import sys
 import tempfile
 import zipfile
 
-PREFIX = "Blender_AutoTopo"
+PREFIX = "Blender_AutoTopology"
 MANIFEST_ENTRY = PREFIX + "/bin/integrity.json"
 LOADABLE_EXTS = (".dll", ".exe")
 _CHUNK = 1 << 20
@@ -47,7 +47,7 @@ def _resolve_entry(rel_key, names):
     """Map a manifest key (addon-root relative) onto a zip entry name.
 
     Manifest keys are relative to the addon root, e.g. "bin/quadwild/x.dll",
-    while the zip nests everything under "Blender_AutoTopo/". Accept either
+    while the zip nests everything under "Blender_AutoTopology/". Accept either
     form so the checker stays correct if the packaging layout ever changes,
     and return None when neither exists.
     """
@@ -89,7 +89,7 @@ def verify_zip(path):
             raise IntegrityError("包内校验清单为空：%s" % MANIFEST_ENTRY)
 
         # Manifest keys are relative to the *addon root* ("bin/..."), while
-        # zip entries carry the top-level "Blender_AutoTopo/" directory.
+        # zip entries carry the top-level "Blender_AutoTopology/" directory.
         # Resolve each key to the entry it names rather than assuming the two
         # layouts are identical.
         names = set(zf.namelist())
@@ -188,7 +188,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Verify an addon zip against the integrity manifest it ships.")
     parser.add_argument("zip_path", nargs="?",
-                        help="path to dist/Blender_AutoTopo-<version>.zip")
+                        help="path to dist/Blender_AutoTopology-<version>.zip")
     parser.add_argument("--self-test", action="store_true",
                         help="prove the checker accepts a clean zip and rejects a tampered one")
     args = parser.parse_args(argv)

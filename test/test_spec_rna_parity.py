@@ -68,7 +68,7 @@ _stub_blender_modules()
 
 # Loaded at module scope on purpose. ``load_module`` registers the
 # package placeholders in ``sys.modules``; doing it here keeps pytest from
-# importing the real ``Blender_AutoTopo/__init__.py`` (which needs bpy)
+# importing the real ``Blender_AutoTopology/__init__.py`` (which needs bpy)
 # later during collection.
 _BASE = _pkgload.load_module("engines/base.py")
 for _name in ("autoremesher_engine", "quadriflow_engine", "quadwild_engine"):
@@ -81,6 +81,8 @@ RNA_ONLY = {
     "engine",
     "is_processing",
     "last_result_info",
+    "mirror_axis",
+    "mirror_space",
     "progress",
     "sharp_angle_threshold",
     "status_message",
@@ -91,7 +93,7 @@ RNA_ONLY = {
 #: Measured on the current tree. Changing the parameter surface forces an
 #: update here, which is the point: the numbers are the contract.
 EXPECTED_SPEC_KEYS = 33
-EXPECTED_RNA_KEYS = 41
+EXPECTED_RNA_KEYS = 43
 EXPECTED_OVERLAP = 33
 
 

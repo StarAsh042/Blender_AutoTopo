@@ -33,15 +33,15 @@ def _run():
         sys.path.append(r"C:\Program Files (x86)\Python\lib\site-packages")
 
     import bpy
-    import Blender_AutoTopo
+    import Blender_AutoTopology
 
     print("=== register/UI smoke test ===")
-    Blender_AutoTopo.register()
+    Blender_AutoTopology.register()
 
     props = bpy.context.scene.auto_topo
 
-    # 1. sharp angle: plain degrees, default 90
-    assert abs(props.sharp_angle_threshold - 90.0) < 1e-3, \
+    # 1. sharp angle: plain degrees, default 145
+    assert abs(props.sharp_angle_threshold - 145.0) < 1e-3, \
         f"sharp angle default wrong: {props.sharp_angle_threshold}"
     print("sharp angle default:", props.sharp_angle_threshold)
 
@@ -80,32 +80,32 @@ def _run():
     props.sharp_angle_threshold = 30.0  # old-convention value
     tmp = os.path.join(tempfile.gettempdir(), "_autotopo_persist_test.blend")
     bpy.ops.wm.save_as_mainfile(filepath=tmp)
-    Blender_AutoTopo.unregister()
+    Blender_AutoTopology.unregister()
     bpy.ops.wm.open_mainfile(filepath=tmp)
-    Blender_AutoTopo.register()
+    Blender_AutoTopology.register()
 
     props2 = bpy.context.scene.auto_topo
     assert props2.last_result_info == "", \
         f"runtime info survived: {props2.last_result_info!r}"
     assert props2.status_message == "", \
         f"status survived: {props2.status_message!r}"
-    assert abs(props2.sharp_angle_threshold - 90.0) < 1e-3, \
+    assert abs(props2.sharp_angle_threshold - 145.0) < 1e-3, \
         f"angle not migrated: {props2.sharp_angle_threshold}"
     print("reset-on-register verified: stale info cleared, angle migrated")
 
     # 5. migration: v1 normal-deviation value converts semantically
     props2.sharp_angle_threshold = 45.0
-    Blender_AutoTopo._reset_runtime_state()
+    Blender_AutoTopology._reset_runtime_state()
     assert abs(props2.sharp_angle_threshold - 135.0) < 1e-3, \
         f"v1 value not migrated: {props2.sharp_angle_threshold}"
 
     # 6. migration is idempotent: converted values (>= 90) and current-
     # convention values (>= 100) never re-fire
-    Blender_AutoTopo._reset_runtime_state()
+    Blender_AutoTopology._reset_runtime_state()
     assert abs(props2.sharp_angle_threshold - 135.0) < 1e-3, \
         f"migration fired twice: {props2.sharp_angle_threshold}"
     props2.sharp_angle_threshold = 120.0
-    Blender_AutoTopo._reset_runtime_state()
+    Blender_AutoTopology._reset_runtime_state()
     assert abs(props2.sharp_angle_threshold - 120.0) < 1e-3, \
         f"current-convention value altered: {props2.sharp_angle_threshold}"
     print("angle migration: v1 handled, idempotent")
@@ -130,7 +130,14 @@ def _run():
     os.remove(tmp2)
 
     os.remove(tmp)
-    Blender_AutoTopo.unregister()
+    Blender_AutoTopology.unregister()
+
+    # 8. Hot reload: after unregister no submodules may remain in sys.modules.
+    # Otherwise addon_utils.enable reloads only __init__.py and the stale
+    # submodules keep serving old code until Blender restarts.
+    stale = [n for n in sys.modules if n.startswith("Blender_AutoTopology.")]
+    assert not stale, f"submodules left after unregister: {stale}"
+    print("hot reload: no stale submodules after unregister")
     print("=== REGISTER SMOKE TEST PASSED ===")
 
 

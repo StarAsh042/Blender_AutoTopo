@@ -123,28 +123,223 @@ def blender_to_mesh_data(obj: bpy.types.Object) -> MeshData:
 def _read_loop_normals(mesh) -> np.ndarray:
     """Return the normals Blender will actually shade with, one per loop.
 
-    Prefers ``corner_normals``, which is the only read path that agrees with the
-    shaded result on every build. 3.6 ships both the legacy and the modern API,
-    and its legacy pair, ``calc_normals_split()`` plus
-    ``loops.foreach_get("normal")``, intermittently reports uninitialised memory
-    or stale zeros on a mesh that was just written. Reading through it made the
-    repair below see garbage and write that garbage back into the mesh, which is
-    the broken surface reported on 3.6. See issue #8.
+    Reads ``corner_normals``, the only read path that agrees with the shaded
+    result. The legacy pair, ``calc_normals_split()`` plus
+    ``loops.foreach_get("normal")``, intermittently reported uninitialised
+    memory or stale zeros on a mesh that had just been written, so the repair
+    below wrote that garbage back into the mesh (issue #8). Blender 4.1 removed
+    that legacy path, so on 4.5 ``corner_normals`` is the only source.
 
     Call this only once the object is linked and the view layer updated: before
     that even ``corner_normals`` is empty.
     """
-    corners = getattr(mesh, "corner_normals", None)
-    if corners is not None and len(corners) == len(mesh.loops):
-        return np.array([tuple(c.vector) for c in corners], dtype=np.float64)
+    return np.array([tuple(c.vector) for c in mesh.corner_normals], dtype=np.float64)
 
-    if hasattr(mesh, "calc_normals_split"):
-        # 2.9-3.4: no corner normal cache, but the split cache must exist first.
-        mesh.calc_normals_split()
-        return np.array([tuple(loop.normal) for loop in mesh.loops], dtype=np.float64)
 
-    out = np.zeros((len(mesh.loops), 3), dtype=np.float64)
-    mesh.loops.foreach_get("normal", out.ravel())
+# World-origin mirror planes. Index into a vertex column because the mirror
+# is a sign flip on one coordinate axis.
+
+_MIRROR_AXIS_INDEX = {"X": 0, "Y": 1, "Z": 2}
+
+
+MIRROR_SPACES = ("WORLD", "OBJECT")
+
+
+def _mirror_plane_matrices(space: str, matrix_world=None):
+    """Return the pair of matrices that move geometry to the mirror plane.
+
+    ``OBJECT`` leaves the geometry where it is: the local axes through the
+    object's own origin are already the mirror plane, which is what the
+    pipeline always did.
+
+    ``WORLD`` moves the geometry into world space first, so the plane sits
+    at the world origin on a world axis. A moved or rotated object then
+    mirrors about the scene origin instead of about itself.
+
+    Returns ``(to_plane, from_plane)``. Apply one, mirror, apply the other
+    to come back to local space.
+    """
+    if space not in MIRROR_SPACES:
+        raise ValueError(f"unknown mirror space: {space!r}")
+    if space == "OBJECT" or matrix_world is None:
+        identity = Matrix.Identity(4)
+        return identity, identity
+    to_plane = Matrix(matrix_world)
+    return to_plane, to_plane.inverted()
+
+
+def _apply_plane_matrix(bm, matrix) -> None:
+    """Transform a bmesh, reversing faces when the matrix is a reflection.
+
+    A matrix with a negative determinant mirrors the geometry, which turns
+    every face inside out. Blender reverses the faces for the same reason;
+    skipping it leaves the result shaded as if lit from inside.
+    """
+    if matrix == Matrix.Identity(4):
+        return
+    bmesh.ops.transform(bm, matrix=matrix, verts=bm.verts)
+    if matrix.determinant() < 0.0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+
+
+def _bmesh_from_mesh_data(mesh_data: "MeshData", name: str):
+    """Build a temporary bmesh from ``mesh_data``. The caller frees it."""
+    me = bpy.data.meshes.new(name)
+    try:
+        me.from_pydata(
+            [tuple(v) for v in mesh_data.vertices], [],
+            [tuple(int(i) for i in face) for face in mesh_data.faces],
+        )
+        me.update()
+        bm = bmesh.new()
+        bm.from_mesh(me)
+    finally:
+        bpy.data.meshes.remove(me)
+    return bm
+
+
+def split_half_mesh(mesh_data: "MeshData", axis: str,
+                    keep_positive: bool = True, *,
+                    space: str = "OBJECT",
+                    matrix_world=None) -> "MeshData":
+    """Bisect ``mesh_data`` at the mirror plane normal to ``axis``.
+
+    Returns only one open half. AutoRemesher's own source handles open
+    boundaries (quadparameterizer.cpp / parameterizer.cpp), so unlike
+    QuadriFlow it does not need a closed manifold input. Keeping the half
+    lets the engine place edge loops on the mirror plane, so the generated
+    topology runs parallel to the mirror axis.
+
+    ``space`` picks where that plane lives; see
+    :func:`_mirror_plane_matrices`.
+    """
+    if axis not in _MIRROR_AXIS_INDEX:
+        raise ValueError(f"unknown mirror axis: {axis!r}")
+    idx = _MIRROR_AXIS_INDEX[axis]
+    to_plane, from_plane = _mirror_plane_matrices(space, matrix_world)
+    bm = _bmesh_from_mesh_data(mesh_data, "_autotopo_half")
+    try:
+        _apply_plane_matrix(bm, to_plane)
+        normal = [0.0, 0.0, 0.0]
+        normal[idx] = 1.0 if keep_positive else -1.0
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            dist=1e-6,
+            plane_co=(0.0, 0.0, 0.0),
+            plane_no=tuple(normal),
+            clear_inner=True,
+            clear_outer=False,
+        )
+        if not bm.faces:
+            raise ValueError("bisect left no geometry")
+        _apply_plane_matrix(bm, from_plane)
+        return _bmesh_to_mesh_data(bm)
+    finally:
+        bm.free()
+
+
+def symmetrize_mesh_data(mesh_data: "MeshData", axis: str, *,
+                         space: str = "OBJECT",
+                         matrix_world=None) -> "MeshData":
+    """Mirror ``mesh_data`` across the mirror plane normal to ``axis``.
+
+    Uses Blender's own bmesh.ops.symmetrize, the same operator behind
+    Edit Mode > Mesh > Symmetrize. The mesh is first bisected to the
+    positive half, then symmetrize copies that half onto the negative side.
+    This preserves face topology and winding, and never builds a seam by
+    hand, which is what previously broke the model in manual testing.
+
+    ``space`` picks where that plane lives; see
+    :func:`_mirror_plane_matrices`. The result comes back in the same
+    space as the input.
+    """
+    if axis not in _MIRROR_AXIS_INDEX:
+        raise ValueError(f"unknown mirror axis: {axis!r}")
+    idx = _MIRROR_AXIS_INDEX[axis]
+    to_plane, from_plane = _mirror_plane_matrices(space, matrix_world)
+    bm = _bmesh_from_mesh_data(mesh_data, "_autotopo_mirror")
+    try:
+        _apply_plane_matrix(bm, to_plane)
+        normal = [0.0, 0.0, 0.0]
+        normal[idx] = 1.0
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            dist=1e-6,
+            plane_co=(0.0, 0.0, 0.0),
+            plane_no=tuple(normal),
+            clear_inner=True,
+            clear_outer=False,
+        )
+        if not bm.faces:
+            raise ValueError("bisect left no geometry to mirror")
+        bmesh.ops.symmetrize(
+            bm,
+            input=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            direction=axis,
+            dist=1e-6,
+        )
+        _apply_plane_matrix(bm, from_plane)
+        return _bmesh_to_mesh_data(bm)
+    finally:
+        bm.free()
+
+
+def _bmesh_to_mesh_data(bm) -> "MeshData":
+    """Convert a bmesh to :class:`MeshData` without collapsing quads.
+
+    ``_mesh_to_mesh_data`` goes through ``calc_loop_triangles``, which is the
+    right thing for a bpy.types.Mesh but destroys the quad topology the
+    engines produce. Symmetrize runs on a bmesh, so read faces straight
+    off it and keep quads as quads.
+    """
+    from ..utils.math_utils import compute_vertex_normals
+
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+
+    out = MeshData()
+    out.vertices = np.array([tuple(v.co) for v in bm.verts], dtype=np.float64)
+
+    quad_faces = []
+    tri_faces = []
+    for f in bm.faces:
+        idx = tuple(v.index for v in f.verts)
+        if len(idx) == 4:
+            quad_faces.append(idx)
+        elif len(idx) == 3:
+            tri_faces.append(idx)
+        elif len(idx) > 4:
+            for j in range(1, len(idx) - 1):
+                tri_faces.append((idx[0], idx[j], idx[j + 1]))
+
+    all_faces = quad_faces + tri_faces
+    out.faces = np.empty(len(all_faces), dtype=object)
+    for i, face in enumerate(all_faces):
+        out.faces[i] = face
+    out._quad_faces = quad_faces
+    out._tri_faces = tri_faces
+
+    tri_for_normals = []
+    for f in quad_faces:
+        tri_for_normals.append((f[0], f[1], f[2]))
+        tri_for_normals.append((f[0], f[2], f[3]))
+    tri_for_normals.extend(tri_faces)
+    if tri_for_normals:
+        out.normals = compute_vertex_normals(
+            out.vertices, np.array(tri_for_normals, dtype=np.int64))
+    return out
+
+
+def _mesh_to_mesh_data(me) -> "MeshData":
+    """Convert a ``bpy.types.Mesh`` to :class:`MeshData` (triangulated)."""
+    out = MeshData()
+    out.vertices = np.array([tuple(v.co) for v in me.vertices], dtype=np.float64)
+    me.calc_loop_triangles()
+    tris = np.array(
+        [tuple(t.vertices) for t in me.loop_triangles], dtype=np.int64)
+    out.faces = tris.reshape(-1, 3)
     return out
 
 
@@ -303,11 +498,8 @@ def mesh_data_to_blender(
 
     # Set vertex normals if available
     if mesh_data.normals is not None and len(mesh_data.normals) == n_verts:
-        # Blender 4.1 removed Mesh.use_auto_smooth. From 4.1+ custom split
-        # normals are always in effect, so only set the legacy flag when it
-        # still exists (Blender 3.x compatibility). See issue #8.
-        if hasattr(mesh, "use_auto_smooth"):
-            mesh.use_auto_smooth = True
+        # Blender 4.1 removed Mesh.use_auto_smooth and made custom split
+        # normals always take effect, so there is no flag left to set.
         normals_list = [tuple(n.tolist()) for n in mesh_data.normals]
         mesh.normals_split_custom_set_from_vertices(normals_list)
 
@@ -390,5 +582,3 @@ def obj_to_mesh_data(filepath: str) -> MeshData:
         result.normals = compute_vertex_normals(vertices, tri_arr)
 
     return result
-
-

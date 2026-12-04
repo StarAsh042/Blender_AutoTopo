@@ -1,10 +1,10 @@
-"""Load ``Blender_AutoTopo`` submodules without executing the package
+"""Load ``Blender_AutoTopology`` submodules without executing the package
 ``__init__`` (which imports ``bpy`` and is therefore unusable outside
 Blender).
 
-The real package directory is ``Blender_AutoTopo/`` (this file lives in
-``Blender_AutoTopo/test/``). Its ``__init__.py`` does ``import bpy`` at
-module scope, so a plain ``import Blender_AutoTopo.engines.obj_io`` fails
+The real package directory is ``Blender_AutoTopology/`` (this file lives in
+``Blender_AutoTopology/test/``). Its ``__init__.py`` does ``import bpy`` at
+module scope, so a plain ``import Blender_AutoTopology.engines.obj_io`` fails
 under system Python even though ``obj_io`` itself only needs numpy.
 
 ``load_module`` registers lightweight package placeholders in
@@ -18,9 +18,9 @@ import sys
 import types
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.dirname(_HERE)            # .../Blender_AutoTopo
+PROJECT_ROOT = os.path.dirname(_HERE)            # .../Blender_AutoTopology
 PACKAGE_PARENT = os.path.dirname(PROJECT_ROOT)   # .../BlenderPlugin
-PKG = "Blender_AutoTopo"
+PKG = "Blender_AutoTopology"
 
 _SUBPACKAGES = ("engines", "utils", "ui")
 
@@ -42,7 +42,7 @@ def _ensure_packages() -> None:
 
 
 def load_module(rel_path: str):
-    """Import ``Blender_AutoTopo/<rel_path>`` as a real submodule.
+    """Import ``Blender_AutoTopology/<rel_path>`` as a real submodule.
 
     ``rel_path`` uses ``/`` separators, e.g. ``"engines/obj_io.py"`` or
     ``"utils/logger.py"``.
