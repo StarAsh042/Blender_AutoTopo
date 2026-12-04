@@ -145,10 +145,12 @@ _ENTRIES = {
     "Target number of faces in the output mesh": "输出网格的目标面数",
     "Sharp Edge Angle": "锐边角度",
     "Edges whose interior dihedral angle is below this value are treated as "
-    "sharp (flat = 180, right angle = 90; larger values preserve more sharp "
-    "edges). Unit: degrees":
-        "边的内二面角小于该值时视为锐边"
-        "（平坦=180，直角=90；值越大保留的锐边越多），单位：度",
+    "sharp (flat = 180, right angle = 90). Lower values mark only the sharpest "
+    "edges; AutoRemesher and QuadWild convert this to the normal-deviation "
+    "convention they expect. Unit: degrees":
+        "边的内二面角小于该值时视为锐边（平坦=180，直角=90）。"
+        "值越小只标记最锐的边；AutoRemesher 与 QuadWild 会把它换算成"
+        "各自要求的法线偏离角约定。单位：度",
     "Processing": "处理中",
     "Whether retopology is currently running": "是否正在执行拓扑重建",
     "Status": "状态",
@@ -226,7 +228,7 @@ _ENTRIES = {
     "Global edge length scale. Values above 1 make quads sparser (default 1.0)": "全局边长缩放系数。大于 1 使四边面更稀疏（默认 1.0）",
     "Smooth Normal Angle (°)": "平滑法线角度 (°)",
     "Smooth normals below this angle; 0 disables smoothing (default 0)": "小于该角度时法线平滑着色；0 表示不平滑（默认 0）",
-    "Distribute faces by curvature: 1 = fully adaptive, 0 = uniform (default 1.0)": "按曲率分配面数：1 为完全自适应，0 为均匀（默认 1.0）",
+    "Distribute faces by curvature: 1 = fully adaptive, 0 = uniform (default 0.5)": "按曲率分配面数：1 为完全自适应，0 为均匀（默认 0.5）",
     "Anisotropic Stretch": "各向异性拉伸",
     "Stretch quads along the curvature direction: 1 = allow stretching, 0 = keep square (default 1.0)": "沿曲率方向拉长四边面：1 为允许拉伸，0 为保持方正（默认 1.0）",
     "Write Statistics Report": "输出统计报告",

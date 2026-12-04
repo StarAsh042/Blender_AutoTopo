@@ -91,8 +91,8 @@ class AutoRemesherEngine(RemeshEngine):
     label = "AutoRemesher 快速四边面"
     description = ("AutoRemesher (MIT)：各向同性重网格 + 参数化 + 四边面提取，"
                    "四边面比例极高、速度快")
-    # AutoRemesher uses the same interior-dihedral sharp-angle convention
-    # as the UI's shared ``sharp_angle_threshold``.
+    # The panel's shared sharp_angle_threshold applies here too; see the
+    # convention conversion where --sharp-edge is built.
     shared_props = ("sharp_angle_threshold",)
 
     settings = (
@@ -123,12 +123,12 @@ class AutoRemesherEngine(RemeshEngine):
             key="ar_adaptivity",
             label="自适应密度",
             kind="float",
-            default=1.0,
+            default=0.5,
             min=0.0,
             max=1.0,
             precision=2,
-            description="按曲率分配面数：1 为完全自适应，0 为均匀（默认 1.0）",
-            source="AutoRemesher --help 默认值",
+            description="按曲率分配面数：1 为完全自适应，0 为均匀（默认 0.5）",
+            source="实测扫参：1.0 会把耳朵与眼部压塌成光滑轮廓，0.5 保住形状",
         ),
         SettingSpec(
             key="ar_anisotropy",
@@ -230,10 +230,18 @@ class AutoRemesherEngine(RemeshEngine):
             cmd += ["--edge-scaling",
                     repr(float(AutoRemesherEngine.resolve(
                         "ar_edge_scaling", settings)))]
-            # AutoRemesher uses the same interior-dihedral angle
-            # convention as the UI's shared sharp_angle_threshold.
-            sharp_angle = float((settings or {}).get(
+            # The UI's shared sharp_angle_threshold follows the
+            # interior-dihedral convention (flat = 180, sharp = small).
+            # AutoRemesher's --sharp-edge takes the deviation of the face
+            # normal from the smooth normal (flat = 0), so it needs the
+            # complement. At the old default of 90 the two conventions
+            # coincided exactly (180 - 90 = 90), which is why the missing
+            # conversion went unseen until the default moved to 145.
+            ui_angle = float((settings or {}).get(
                 "sharp_angle_threshold", 90.0))
+            # The binary documents 30.0-180.0 and misbehaves below it
+            # (0.0 makes a 1200-quad request return 22k faces), so clamp.
+            sharp_angle = min(max(180.0 - ui_angle, 30.0), 180.0)
             cmd += ["--sharp-edge", repr(sharp_angle)]
             cmd += ["--smooth-normal",
                     repr(float(AutoRemesherEngine.resolve(

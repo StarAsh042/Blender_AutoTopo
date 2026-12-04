@@ -40,8 +40,8 @@ def _run():
 
     props = bpy.context.scene.auto_topo
 
-    # 1. sharp angle: plain degrees, default 90
-    assert abs(props.sharp_angle_threshold - 90.0) < 1e-3, \
+    # 1. sharp angle: plain degrees, default 145
+    assert abs(props.sharp_angle_threshold - 145.0) < 1e-3, \
         f"sharp angle default wrong: {props.sharp_angle_threshold}"
     print("sharp angle default:", props.sharp_angle_threshold)
 
@@ -89,7 +89,7 @@ def _run():
         f"runtime info survived: {props2.last_result_info!r}"
     assert props2.status_message == "", \
         f"status survived: {props2.status_message!r}"
-    assert abs(props2.sharp_angle_threshold - 90.0) < 1e-3, \
+    assert abs(props2.sharp_angle_threshold - 145.0) < 1e-3, \
         f"angle not migrated: {props2.sharp_angle_threshold}"
     print("reset-on-register verified: stale info cleared, angle migrated")
 
