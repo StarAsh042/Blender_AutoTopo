@@ -256,22 +256,21 @@ def _stop_poll_timer():
 
 
 def _set_source_locked(obj, locked: bool) -> None:
-    """Lock or unlock the source object; safe to call repeatedly.
-
-    Locking hides it from selection so the user cannot enter edit mode on the
-    geometry the pipeline is reading. The prior flags are remembered once, on
-    the transition into the locked state, so a second lock never overwrites
-    them with the already-locked values.
-    """
+    """Prevent edits to the source without hiding it."""
     state = _source_lock
     if locked:
         if state["obj"] is not None or obj is None:
             return
+        view_layer = bpy.context.view_layer
         state["obj"] = obj
         state["was_selectable"] = obj.hide_select
-        state["was_hidden"] = obj.hide_get()
+        state["was_selected"] = obj.select_get()
+        state["was_active"] = (view_layer.objects.active == obj)
+        if obj.select_get():
+            obj.select_set(False)
+        if state["was_active"]:
+            view_layer.objects.active = None
         obj.hide_select = True
-        obj.hide_set(True)
         return
 
     target = state["obj"]
@@ -280,10 +279,11 @@ def _set_source_locked(obj, locked: bool) -> None:
         return
     try:
         target.hide_select = state["was_selectable"]
-        target.hide_set(state["was_hidden"])
+        if state["was_selected"]:
+            target.select_set(True)
+        if state["was_active"]:
+            bpy.context.view_layer.objects.active = target
     except ReferenceError:
-        # The datablock was deleted while the run was in flight; nothing left
-        # to restore.
         pass
 
 

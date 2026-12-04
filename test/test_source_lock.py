@@ -28,19 +28,22 @@ def _run():
     obj = bpy.context.active_object
     assert obj is not None
     assert not obj.hide_select, "precondition: object starts selectable"
+    assert obj.select_get(), "precondition: object starts selected"
 
     ops._set_source_locked(obj, True)
     assert obj.hide_select, "lock must set hide_select"
-    assert obj.hide_get(), "lock must hide the object"
+    assert not obj.hide_get(), "lock must keep the object visible"
+    assert not obj.select_get(), "lock must deselect the source"
     print("locked ok")
 
     ops._set_source_locked(obj, True)
-    assert obj.hide_select and obj.hide_get(), "double lock must stay locked"
+    assert obj.hide_select and not obj.hide_get() and not obj.select_get(), "double lock must stay locked"
     print("double lock is a no-op")
 
     ops._set_source_locked(obj, False)
     assert not obj.hide_select, "unlock must restore hide_select"
-    assert not obj.hide_get(), "unlock must restore visibility"
+    assert obj.select_get(), "unlock must restore selection"
+    assert not obj.hide_get(), "unlock must keep visibility"
     print("unlocked ok")
 
     ops._release_source_lock()
@@ -51,7 +54,7 @@ def _run():
     for _ in range(3):
         ops._set_source_locked(obj, True)
         ops._release_source_lock()
-    assert not obj.hide_select and not obj.hide_get()
+    assert not obj.hide_select and not obj.hide_get() and obj.select_get()
     print("cycles converge to unlocked")
 
     Blender_AutoTopology.unregister()
