@@ -97,9 +97,9 @@ def subtest_error_mapping(bpy):
            "lib_quadpatches.dll are in the addon's bin/quadwild directory, "
            "then restart Blender and try again.")),
         ("未找到 AutoRemesher。请下载 autoremesher 可执行文件",
-         t("External executable not found: make sure the engine is bundled "
-           "or set the correct executable path in the addon preferences, "
-           "then try again.")),
+         t("External executable not found: the engine binary under the "
+           "addon's bin/<engine>/ directory is missing or was moved. "
+           "Reinstall the addon, then try again.")),
         ("无效的网格数据",
          t("Invalid mesh data: make sure the selected object is a valid mesh "
            "(check it in Edit Mode and remove zero-area faces), then try "

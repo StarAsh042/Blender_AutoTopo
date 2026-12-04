@@ -49,7 +49,8 @@ _progress_repeat = 0
 # the visible mesh out of step and the topology comes out wrong. The lock is
 # one idempotent pair so every exit path (done, error, cancel, unregister)
 # converges to "unlocked" no matter how many of them fire.
-_source_lock = {"obj": None, "was_selectable": True, "was_hidden": False}
+_source_lock = {"obj": None, "was_selectable": True, "was_selected": False,
+                "was_active": False}
 
 _RETRY_NUDGE = 4.0        # 每次重复上报推进的百分比
 _RETRY_MAX_NUDGE = 12.0   # 单个阶段内最多推进的百分比
@@ -127,9 +128,9 @@ _ERROR_MESSAGES = {
         "(Voxel Remesh or Merge by Distance) or choose another "
         "engine, then retry.",
     ErrorKind.EXECUTABLE_MISSING:
-        "External executable not found: make sure the engine is "
-        "bundled or set the correct executable path in the addon "
-        "preferences, then try again.",
+        "External executable not found: the engine binary under the "
+        "addon's bin/<engine>/ directory is missing or was moved. "
+        "Reinstall the addon, then try again.",
     ErrorKind.NUMPY_MISSING:
         "Python dependency numpy is missing: install numpy for "
         "Blender's bundled Python (or use the official Blender "
