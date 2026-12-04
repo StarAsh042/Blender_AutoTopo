@@ -56,9 +56,9 @@ class QuadriFlowEngine(RemeshEngine):
     """QuadriFlow — scalable field-aligned quadrangulation."""
 
     id = "quadriflow"
-    label = "QuadriFlow 场对齐"
-    description = ("QuadriFlow (MIT, SIGGRAPH 2020)：方向场对齐 + 全局参数化，"
-                   "布线均匀、可扩展到高面数")
+    label = "QuadriFlow · 全局参数化"
+    description = ("QuadriFlow (MIT, SIGGRAPH 2020)：先解方向场，再做全局参数化（global "
+                   "parametrisation）与量化，布线均匀，可扩展到高面数")
 
     settings = (
         SettingSpec(

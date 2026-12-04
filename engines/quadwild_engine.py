@@ -512,10 +512,22 @@ def _export_sharp_features(
     the former per-face Python loop (8.3s at 600k faces).
     """
     verts = np.asarray(mesh_data.vertices, dtype=np.float64)
-    faces = np.asarray(mesh_data.faces, dtype=np.int64)
-    if faces.ndim != 2 or faces.shape[1] != 3:
-        # Non-triangulated input (QuadWild input is always triangles).
+    # QuadWild's .sharp sidecar only understands triangles, and the engines
+    # hand us mixed quad/tri faces now that quad topology survives the mirror
+    # pass. Fan-triangulate for the feature pass instead of bailing out: an
+    # empty .sharp file makes QuadWild fall back to pure curvature, which is
+    # what made the quad flow wander.
+    tris = []
+    for face in mesh_data.faces:
+        idx = [int(i) for i in face]
+        if len(idx) == 3:
+            tris.append(idx)
+        elif len(idx) > 3:
+            for j in range(1, len(idx) - 1):
+                tris.append([idx[0], idx[j], idx[j + 1]])
+    if not tris:
         return _write_sharp_file(sharp_filepath, None)
+    faces = np.asarray(tris, dtype=np.int64)
 
     # Determine which edges are features
     sharp_edges = set(mesh_data.sharp_edges) if mesh_data.sharp_edges else set()
@@ -966,9 +978,9 @@ class QuadWildEngine(RemeshEngine):
     """
 
     id = "quadwild"
-    label = "QuadWild 高质量"
-    description = ("QuadWild (SIGGRAPH Asia 2019)：交叉场量化 + ILP 最终四边面化，"
-                   "内部四边面干净、奇点处带少量过渡三角面")
+    label = "QuadWild · 交叉场量化"
+    description = ("QuadWild (SIGGRAPH Asia 2019)：交叉场（cross field）量化后用整数线性规划"
+                   "做最终四边面化，内部四边面干净，奇点处带少量过渡三角面")
     shared_props = ("sharp_angle_threshold",)
 
     settings = (
@@ -990,7 +1002,7 @@ class QuadWildEngine(RemeshEngine):
             precision=1,
             unit="%",
             description="允许输出面数相对目标的偏差（百分比），超出则重跑四边面化",
-            source="AutoTopo 工程取值",
+            source="AutoTopology 工程取值",
         ),
         SettingSpec(
             key="qw_adaptive_density",
@@ -999,7 +1011,7 @@ class QuadWildEngine(RemeshEngine):
             default=True,
             description="按细节分布面数：破损/高曲率区域更密、平面更疏"
                         "（先跑粗 QuadWild 基底再误差驱动细分）",
-            source="AutoTopo 工程默认开启",
+            source="AutoTopology 工程默认开启",
         ),
         SettingSpec(
             key="qw_isometry",

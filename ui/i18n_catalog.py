@@ -1,4 +1,4 @@
-"""zh_CN translation catalog for AutoTopo.
+"""zh_HANS translation catalog for AutoTopology.
 
 Blender's translation API keys entries by the source string itself
 (msgid), so every key here must stay byte-identical to the literal used
@@ -12,7 +12,7 @@ Two contexts are registered for every entry:
   context, so a msgid that collides with a built-in UI word (e.g.
   ``"Engine"``) will show the built-in translation. Use distinct wording
   for strings that must be exact.
-* ``("AutoTopo", msgid)`` — used by :func:`ui.i18n.t` for runtime
+* ``("AutoTopology", msgid)`` — used by :func:`ui.i18n.t` for runtime
   strings (operator reports, status lines, result summaries). This
   context is private to the addon and is not shadowed by built-ins.
 
@@ -20,10 +20,10 @@ Only user-visible strings belong here. Log messages, internal exception
 keywords and code comments are intentionally not translated.
 """
 
-# msgid -> zh_CN text. Registered under both contexts below.
+# msgid -> zh_HANS text. Registered under every context below.
 _ENTRIES = {
     # ── Panel / runtime ──
-    "AutoTopo": "自动拓扑",
+    "AutoTopology": "自动拓扑",
     "Algorithm Engine": "算法引擎",
     "Unknown engine. Select it again.": "未知引擎，请重新选择",
     "Engine unavailable": "引擎暂不可用",
@@ -35,7 +35,25 @@ _ENTRIES = {
     "Parameters": "参数",
     "Advanced": "高级参数",
     "Progress {pct:.0f}%": "进度 {pct:.0f}%",
-    "Progress [{bar}] {pct:.0f}%": "进度 [{bar}] {pct:.0f}%",
+    "Mirror": "XYZ 镜像",
+    "Off": "关闭",
+    "X": "X",
+    "Y": "Y",
+    "Z": "Z",
+    "No mirroring": "不镜像",
+    "Mirror across the YZ plane": "沿 YZ 平面镜像",
+    "Mirror across the XZ plane": "沿 XZ 平面镜像",
+    "Mirror across the XY plane": "沿 XY 平面镜像",
+    "Cut the mesh at the mirror plane, remesh only one half and mirror the result, so the seam lands on the plane and the generated topology runs parallel to the mirror axis":
+        "按镜像面切半，只对一半做重拓扑再镜像结果，使接缝落在镜像面上、生成的布线沿镜像轴平行",
+    "Mirror Axis": "镜像轴",
+    "Mirror Space": "镜像空间",
+    "World": "世界",
+    "Object": "物体",
+    "Plane at the world origin on a world axis": "镜像面在世界原点、沿世界轴",
+    "Plane at the object origin on a local axis": "镜像面在物体原点、沿物体局部轴",
+    "Where the mirror plane lives. World uses the scene origin on a world axis, so a moved or rotated object mirrors about the scene center. Object uses the object's own origin on its local axis, so the plane follows the object":
+        "镜像面所在的空间。世界用场景原点与世界轴，物体有位移或旋转时仍按场景中心镜像；物体用物体自身原点与局部轴，镜像面跟着物体走",
     "Step: {step}": "步骤: {step}",
     "Cancel": "取消",
     "Engine": "算法引擎",
@@ -66,6 +84,7 @@ _ENTRIES = {
     "Silhouette error: {err:.4f}": "剪影误差: {err:.4f}",
     "Patches: {patches}": "分片数: {patches}",
     "Done!": "完成!",
+    "Retopology result": "重拓扑结果",
 
     # ── User-facing error messages (slice 4) ──
     "Processing failed: an unknown error occurred. See the log for details.":
@@ -83,10 +102,11 @@ _ENTRIES = {
     "restart Blender and try again.":
         "缺少 QuadWild 算法库：请确认插件 bin/quadwild 目录下已放入 "
         "lib_quadwild.dll 与 lib_quadpatches.dll，然后重启 Blender 重试。",
-    "External executable not found: make sure the engine is bundled or set "
-    "the correct executable path in the addon preferences, then try again.":
-        "缺少外部可执行文件：请确认对应引擎已内置或已在插件偏好设置中"
-        "填写正确的可执行文件路径，然后重试。",
+    "External executable not found: the engine binary under the addon's "
+    "bin/<engine>/ directory is missing or was moved. Reinstall the addon, "
+    "then try again.":
+        "缺少外部可执行文件：插件 bin/<engine>/ 目录下的引擎二进制缺失"
+        "或已被移动，请重新安装插件后重试。",
     "Python dependency numpy is missing: install numpy for Blender's bundled "
     "Python (or use the official Blender build) and try again.":
         "缺少 Python 依赖 numpy：请为 Blender 自带 Python 安装 numpy "
@@ -113,24 +133,8 @@ _ENTRIES = {
         "请改用其他引擎、降低目标面数或先精简网格后重试（详细信息见日志）。",
 
     # ── Preferences (slice 3) ──
-    "AutoRemesher Executable": "AutoRemesher 可执行文件",
-    "Optional: absolute path to the AutoRemesher executable. The path is "
-    "honored only when it lies inside the addon's bin/autoremesher/ directory "
-    "and passes integrity verification; any other path is ignored and the "
-    "bundled binary is used.":
-        "可选：AutoRemesher 可执行文件的绝对路径。仅当该路径位于插件内置的 "
-        "bin/autoremesher/ 目录内且通过完整性校验时才会被采用；其他路径"
-        "一律忽略并使用内置二进制。",
-    "QuadriFlow Executable": "QuadriFlow 可执行文件",
-    "Optional: absolute path to the QuadriFlow executable. The path is "
-    "honored only when it lies inside the addon's bin/quadriflow/ directory "
-    "and passes integrity verification; any other path is ignored and the "
-    "bundled binary is used.":
-        "可选：QuadriFlow 可执行文件的绝对路径。仅当该路径位于插件内置的 "
-        "bin/quadriflow/ 目录内且通过完整性校验时才会被采用；其他路径"
-        "一律忽略并使用内置二进制。",
-    "External engine paths (optional; only bin/<engine>/ is trusted)":
-        "外部引擎路径（可选；仅内置目录 bin/<engine>/ 受信任）",
+    "Engines use the bundled binaries under bin/<engine>/.":
+        "引擎使用 bin/<engine>/ 目录中内置的二进制程序。",
 
     # ── Shared properties ──
     "Retopology algorithm engine": "拓扑重建算法引擎",
@@ -142,10 +146,12 @@ _ENTRIES = {
     "Target number of faces in the output mesh": "输出网格的目标面数",
     "Sharp Edge Angle": "锐边角度",
     "Edges whose interior dihedral angle is below this value are treated as "
-    "sharp (flat = 180, right angle = 90; larger values preserve more sharp "
-    "edges). Unit: degrees":
-        "边的内二面角小于该值时视为锐边"
-        "（平坦=180，直角=90；值越大保留的锐边越多），单位：度",
+    "sharp (flat = 180, right angle = 90). Lower values mark only the sharpest "
+    "edges; AutoRemesher and QuadWild convert this to the normal-deviation "
+    "convention they expect. Unit: degrees":
+        "边的内二面角小于该值时视为锐边（平坦=180，直角=90）。"
+        "值越小只标记最锐的边；AutoRemesher 与 QuadWild 会把它换算成"
+        "各自要求的法线偏离角约定。单位：度",
     "Processing": "处理中",
     "Whether retopology is currently running": "是否正在执行拓扑重建",
     "Status": "状态",
@@ -223,7 +229,7 @@ _ENTRIES = {
     "Global edge length scale. Values above 1 make quads sparser (default 1.0)": "全局边长缩放系数。大于 1 使四边面更稀疏（默认 1.0）",
     "Smooth Normal Angle (°)": "平滑法线角度 (°)",
     "Smooth normals below this angle; 0 disables smoothing (default 0)": "小于该角度时法线平滑着色；0 表示不平滑（默认 0）",
-    "Distribute faces by curvature: 1 = fully adaptive, 0 = uniform (default 1.0)": "按曲率分配面数：1 为完全自适应，0 为均匀（默认 1.0）",
+    "Distribute faces by curvature: 1 = fully adaptive, 0 = uniform (default 0.5)": "按曲率分配面数：1 为完全自适应，0 为均匀（默认 0.5）",
     "Anisotropic Stretch": "各向异性拉伸",
     "Stretch quads along the curvature direction: 1 = allow stretching, 0 = keep square (default 1.0)": "沿曲率方向拉长四边面：1 为允许拉伸，0 为保持方正（默认 1.0）",
     "Write Statistics Report": "输出统计报告",
@@ -276,8 +282,8 @@ TRANSLATIONS = {
         # stay English even though '*'/runtime strings are translated
         # (issue #7).
         **{(context, msgid): text
-           for context in ("*", "AutoTopo", "Operator", "RNA")
+           for context in ("*", "AutoTopology", "Operator", "RNA")
            for msgid, text in _ENTRIES.items()},
     }
-    for locale in ("zh_HANS", "zh_CN")
+    for locale in ("zh_HANS",)
 }

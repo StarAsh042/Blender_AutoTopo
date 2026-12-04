@@ -37,7 +37,7 @@ _VERTS = [
 
 def _build(name, normals):
     import numpy as np
-    from Blender_AutoTopo.utils.mesh_io import MeshData, mesh_data_to_blender
+    from Blender_AutoTopology.utils.mesh_io import MeshData, mesh_data_to_blender
 
     md = MeshData()
     md.vertices = np.array(_VERTS, dtype=np.float64)
@@ -58,11 +58,7 @@ def _loop_normals(mesh):
     that corrupted the output in issue #8.
     """
     import numpy as np
-    corners = getattr(mesh, "corner_normals", None)
-    if corners is not None and len(corners) == len(mesh.loops):
-        return np.array([tuple(c.vector) for c in corners], dtype=np.float64)
-    mesh.calc_normals_split()
-    return np.array([tuple(loop.normal) for loop in mesh.loops], dtype=np.float64)
+    return np.array([tuple(c.vector) for c in mesh.corner_normals], dtype=np.float64)
 
 
 def _face_normal(mesh):

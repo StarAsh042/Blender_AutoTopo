@@ -4,7 +4,7 @@ name: CI
 #   rust           - fmt / clippy / test / build + golden-master drift guard
 #   python         - byte-compile + pure-pytest (Blender/native cases skip)
 #   package        - build the installable zip, validate contents/version
-#   blender-smoke  - install the packaged zip into Blender 3.4.1 and run
+#   blender-smoke  - install the packaged zip into Blender 4.5.16 and run
 #                    the 3-engine background matrix (Windows-only addon)
 #   security       - pip-audit / gitleaks / cargo audit
 #   ci             - stable aggregate; the only branch-protection check
@@ -20,8 +20,10 @@ name: CI
 #     separate dependency change, so it is not smuggled into the CI gate.
 
 on:
+  # Every pull request runs the gate, not only the ones aimed at main or dev.
+  # Stacked PRs target the branch below them, and a branch filter silently
+  # withheld all checks from every PR except the bottom of the stack.
   pull_request:
-    branches: [main, dev]
   push:
     branches: [main, dev]
   workflow_dispatch:
@@ -34,8 +36,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  BLENDER_VERSION: "3.4.1"
-  BLENDER_ZIP: "blender-3.4.1-windows-x64.zip"
+  BLENDER_VERSION: "4.5.16"
+  BLENDER_ZIP: "blender-4.5.16-windows-x64.zip"
 
 jobs:
   rust:
@@ -146,38 +148,38 @@ jobs:
           import zipfile
           from pathlib import Path
 
-          zips = sorted(Path("dist").glob("Blender_AutoTopo-*.zip"))
+          zips = sorted(Path("dist").glob("Blender_AutoTopology-*.zip"))
           assert len(zips) == 1, f"expected exactly one zip, got {zips}"
           zp = zips[0]
-          m = re.fullmatch(r"Blender_AutoTopo-(\d+\.\d+\.\d+)\.zip", zp.name)
+          m = re.fullmatch(r"Blender_AutoTopology-(\d+\.\d+\.\d+)\.zip", zp.name)
           assert m, f"unexpected zip name: {zp.name}"
           pkg_version = m.group(1)
 
           with zipfile.ZipFile(zp) as z:
               names = z.namelist()
               tops = {n.split("/", 1)[0] for n in names}
-              assert tops == {"Blender_AutoTopo"}, f"unexpected top-level entries: {tops}"
-              init = z.read("Blender_AutoTopo/__init__.py").decode("utf-8")
+              assert tops == {"Blender_AutoTopology"}, f"unexpected top-level entries: {tops}"
+              init = z.read("Blender_AutoTopology/__init__.py").decode("utf-8")
               v = re.search(r'"version":\s*\((\d+),\s*(\d+),\s*(\d+)\)', init)
               assert v, "bl_info version not found in packaged __init__.py"
               bl_version = ".".join(v.groups())
               assert bl_version == pkg_version, (
                   f"version mismatch: bl_info={bl_version} zip={pkg_version}")
               required = (
-                  "Blender_AutoTopo/bin/autotopo_native.dll",
-                  "Blender_AutoTopo/bin/integrity.json",
-                  "Blender_AutoTopo/bin/autoremesher/autoremesher.exe",
-                  "Blender_AutoTopo/bin/quadriflow/quadriflow.exe",
-                  "Blender_AutoTopo/bin/quadwild/lib_quadwild.dll",
-                  "Blender_AutoTopo/utils/native.py",
+                  "Blender_AutoTopology/bin/autotopo_native.dll",
+                  "Blender_AutoTopology/bin/integrity.json",
+                  "Blender_AutoTopology/bin/autoremesher/autoremesher.exe",
+                  "Blender_AutoTopology/bin/quadriflow/quadriflow.exe",
+                  "Blender_AutoTopology/bin/quadwild/lib_quadwild.dll",
+                  "Blender_AutoTopology/utils/native.py",
               )
               missing = [r for r in required if r not in names]
               assert not missing, f"missing required entries: {missing}"
               forbidden = (
-                  "Blender_AutoTopo/.github/",
-                  "Blender_AutoTopo/deliverables/",
-                  "Blender_AutoTopo/dist/",
-                  "Blender_AutoTopo/native/target/",
+                  "Blender_AutoTopology/.github/",
+                  "Blender_AutoTopology/deliverables/",
+                  "Blender_AutoTopology/dist/",
+                  "Blender_AutoTopology/native/target/",
               )
               bad = [n for n in names if n.startswith(forbidden)]
               assert not bad, f"dev artifacts inside package: {bad[:5]}"
@@ -189,13 +191,13 @@ jobs:
       # or a half-updated bin/ would otherwise ship a package that its own
       # runtime verifier refuses to load.
       - name: Verify packaged binaries against the shipped manifest
-        run: python tools/verify_zip_integrity.py dist/Blender_AutoTopo-*.zip
+        run: python tools/verify_zip_integrity.py dist/Blender_AutoTopology-*.zip
 
       - name: Write SHA256SUMS
         run: |
           set -euo pipefail
           cd dist
-          sha256sum Blender_AutoTopo-*.zip > SHA256SUMS.txt
+          sha256sum Blender_AutoTopology-*.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload addon package
@@ -203,7 +205,7 @@ jobs:
         with:
           name: addon-zip
           path: |
-            dist/Blender_AutoTopo-*.zip
+            dist/Blender_AutoTopology-*.zip
             dist/SHA256SUMS.txt
           retention-days: 7
 
@@ -246,11 +248,11 @@ jobs:
         run: |
           $ver = $env:BLENDER_VERSION
           $zipName = $env:BLENDER_ZIP
-          $base = "https://download.blender.org/release/Blender3.4"
+          $base = "https://download.blender.org/release/Blender4.5"
           Invoke-WebRequest -Uri "$base/$zipName" -OutFile blender.zip
 
           # Blender publishes one checksum file per release (all platforms),
-          # e.g. blender-3.4.1.sha256 — not a per-asset .sha256.
+          # e.g. blender-4.5.16.sha256 — not a per-asset .sha256.
           $shaText = (Invoke-WebRequest -Uri "$base/blender-$ver.sha256" -UseBasicParsing).Content
           $line = ($shaText -split "\r?\n") |
             Where-Object { $_ -match [regex]::Escape($zipName) } |
@@ -274,7 +276,7 @@ jobs:
       - name: Install packaged zip and verify addon lifecycle
         shell: pwsh
         run: |
-          $zip = (Resolve-Path "dist\Blender_AutoTopo-*.zip").Path
+          $zip = (Resolve-Path "dist\Blender_AutoTopology-*.zip").Path
           if (-not $zip) { throw "addon zip not found" }
           $env:AUTOTOPO_ZIP = $zip
           $env:BLENDER_USER_CONFIG = Join-Path $env:RUNNER_TEMP "blender-config"
@@ -298,7 +300,12 @@ jobs:
             "test/test_mesh_io_normals.py",
             "test/test_mesh_io_zero_area.py",
             "test/test_mesh_io_normal_repair.py",
-            "test/test_output_transform.py"
+            "test/test_output_transform.py",
+            "test/test_mirror_axis.py",
+            "test/test_source_lock.py",
+            "test/test_advanced_subpanel.py",
+            "test/test_undo_safety.py",
+            "test/test_sharp_convention.py"
           )
           $failed = @()
           foreach ($t in $tests) {

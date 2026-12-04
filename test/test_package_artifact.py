@@ -2,7 +2,7 @@
 
 Validates the archive produced by ``scripts/package_addon.py``:
 
-* every entry is rooted at the top-level ``Blender_AutoTopo/`` directory;
+* every entry is rooted at the top-level ``Blender_AutoTopology/`` directory;
 * required package files/dirs are present;
 * dev/CI artifacts are excluded (``deliverables/``, ``.workbuddy-ai/``,
   ``__pycache__/``, ``dist/``, and stray ``.zip`` bundles under ``bin/``);
@@ -42,9 +42,9 @@ _pkg_spec = _ilu.spec_from_file_location(
 _pkg_mod = _ilu.module_from_spec(_pkg_spec)
 _pkg_spec.loader.exec_module(_pkg_mod)
 ZIP_PATH = os.path.join(
-    _PROJECT_ROOT, "dist", f"Blender_AutoTopo-{_pkg_mod.addon_version()}.zip"
+    _PROJECT_ROOT, "dist", f"Blender_AutoTopology-{_pkg_mod.addon_version()}.zip"
 )
-PREFIX = "Blender_AutoTopo/"
+PREFIX = "Blender_AutoTopology/"
 
 # Compressed archive with its native binaries is ~24.6 MB. The budget
 # was 50 MB, which a duplicate-worktree leak fit inside: the archive
@@ -54,12 +54,12 @@ PREFIX = "Blender_AutoTopo/"
 MAX_ARCHIVE_BYTES = 30 * 1024 * 1024  # 30 MB
 
 REQUIRED_ENTRIES = (
-    "Blender_AutoTopo/__init__.py",
-    "Blender_AutoTopo/engines/__init__.py",
-    "Blender_AutoTopo/ui/operators.py",
-    "Blender_AutoTopo/utils/mesh_io.py",
-    "Blender_AutoTopo/bin/quadwild/lib_quadwild.dll",
-    "Blender_AutoTopo/bin/quadwild/lib_quadpatches.dll",
+    "Blender_AutoTopology/__init__.py",
+    "Blender_AutoTopology/engines/__init__.py",
+    "Blender_AutoTopology/ui/operators.py",
+    "Blender_AutoTopology/utils/mesh_io.py",
+    "Blender_AutoTopology/bin/quadwild/lib_quadwild.dll",
+    "Blender_AutoTopology/bin/quadwild/lib_quadpatches.dll",
 )
 
 EXCLUDED_SUBSTRINGS = (
@@ -115,7 +115,7 @@ def _skip_if_stale():
     if not os.path.exists(ZIP_PATH):
         _fail_or_skip(
             "打包产物尚未生成：先运行 `python scripts/package_addon.py` "
-            f"生成 dist/Blender_AutoTopo-{_pkg_mod.addon_version()}.zip"
+            f"生成 dist/Blender_AutoTopology-{_pkg_mod.addon_version()}.zip"
         )
     zip_mtime = os.path.getmtime(ZIP_PATH)
     newest = 0.0
@@ -158,7 +158,7 @@ def test_top_level_prefix():
     names = _names()
     assert names, "zip 为空"
     bad = [n for n in names if not n.startswith(PREFIX)]
-    assert not bad, f"存在非 Blender_AutoTopo/ 顶层条目: {bad[:5]}"
+    assert not bad, f"存在非 Blender_AutoTopology/ 顶层条目: {bad[:5]}"
 
 
 def test_required_entries_present():

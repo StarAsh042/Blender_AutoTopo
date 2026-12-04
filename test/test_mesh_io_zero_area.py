@@ -40,7 +40,7 @@ _FLAT_FACE = (4, 5, 6, 7)
 
 def _build():
     import numpy as np
-    from Blender_AutoTopo.utils.mesh_io import MeshData, mesh_data_to_blender
+    from Blender_AutoTopology.utils.mesh_io import MeshData, mesh_data_to_blender
 
     md = MeshData()
     md.vertices = np.array(_VERTS, dtype=np.float64)

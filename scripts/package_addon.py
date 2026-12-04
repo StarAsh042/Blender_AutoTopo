@@ -1,7 +1,7 @@
-"""Package Blender_AutoTopo into a Blender-installable zip.
+"""Package Blender_AutoTopology into a Blender-installable zip.
 
-Produces dist/Blender_AutoTopo-<version>.zip with every addon file under a
-top-level ``Blender_AutoTopo/`` directory, excluding dev/CI artifacts:
+Produces dist/Blender_AutoTopology-<version>.zip with every addon file under a
+top-level ``Blender_AutoTopology/`` directory, excluding dev/CI artifacts:
 agent and plan-mode scratch directories, ``deliverables``, ``dist``,
 ``.pytest_cache``, ``.github`` (CI config), any ``__pycache__`` tree,
 any ``target`` tree (Rust build output), and stray ``.zip`` bundles
@@ -19,7 +19,7 @@ import re
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PREFIX = "Blender_AutoTopo"
+PREFIX = "Blender_AutoTopology"
 
 
 def addon_version() -> str:
@@ -42,7 +42,7 @@ VERSION = addon_version()
 # AUTOTOPO_DIST lets a test build into a temporary directory instead of
 # overwriting the real dist/ the release flow depends on.
 DIST = os.environ.get("AUTOTOPO_DIST") or os.path.join(ROOT, "dist")
-OUT = os.path.join(DIST, f"Blender_AutoTopo-{VERSION}.zip")
+OUT = os.path.join(DIST, f"Blender_AutoTopology-{VERSION}.zip")
 
 EXCLUDE_DIRS = {
     ".workbuddy-ai",
@@ -88,13 +88,13 @@ EXCLUDE_TOP_PATTERNS = (
 # manifest (or without the native binaries the manifest covers) cannot run
 # any engine. Fail the build loudly instead of producing a dead package.
 REQUIRED_ENTRIES = (
-    "Blender_AutoTopo/__init__.py",
-    "Blender_AutoTopo/bin/integrity.json",
-    "Blender_AutoTopo/bin/autotopo_native.dll",
-    "Blender_AutoTopo/bin/quadwild/lib_quadwild.dll",
-    "Blender_AutoTopo/bin/quadwild/lib_quadpatches.dll",
-    "Blender_AutoTopo/bin/autoremesher/autoremesher.exe",
-    "Blender_AutoTopo/bin/quadriflow/quadriflow.exe",
+    "Blender_AutoTopology/__init__.py",
+    "Blender_AutoTopology/bin/integrity.json",
+    "Blender_AutoTopology/bin/autotopo_native.dll",
+    "Blender_AutoTopology/bin/quadwild/lib_quadwild.dll",
+    "Blender_AutoTopology/bin/quadwild/lib_quadpatches.dll",
+    "Blender_AutoTopology/bin/autoremesher/autoremesher.exe",
+    "Blender_AutoTopology/bin/quadriflow/quadriflow.exe",
 )
 
 
